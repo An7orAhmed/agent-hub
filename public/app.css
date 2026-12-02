@@ -359,6 +359,17 @@ pre.code { margin: 0; padding: 12px; border-radius: 10px; background: var(--pane
 .tbadge { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; font: 700 12.5px/1 var(--font); color: #fff; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
 .tbadge.sm { width: 24px; height: 24px; border-radius: 7px; font-size: 10px; }
 .tbadge.lg { width: 40px; height: 40px; font-size: 14px; }
+.gnode { padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; border-width: 1.5px; border-style: dashed; background: color-mix(in srgb, var(--accent) 6%, var(--panel)); z-index: 2; }
+.gnode.open { border-style: solid; }
+.gnode:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.gnode.running { border-color: color-mix(in srgb, var(--good) 60%, var(--line)); }
+.gnode.thinking::after { content: ""; position: absolute; inset: -4px; border-radius: 17px; border: 2px solid var(--accent); opacity: .5; animation: pulse-ring 1.8s ease-in-out infinite; pointer-events: none; }
+.gnode.dim { opacity: .25; }
+.gicon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.gchev { display: grid; place-items: center; color: var(--muted); transition: transform .2s; }
+.gchev svg.i { width: 16px; height: 16px; }
+.gnode.open .gchev { transform: rotate(90deg); }
+.edge.child { stroke: color-mix(in srgb, var(--accent) 28%, transparent); }
 .cnode { padding: 14px 16px; width: 270px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; border-width: 2px; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), var(--panel)); z-index: 2; }
 .laptop { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, var(--series-1), var(--series-3)); color: #fff; flex: none; }
 .cms { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }

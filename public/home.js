@@ -7,14 +7,19 @@ import { subscribe, allRuns, allProcs, setProcs, getSystem, setSystem, allExtern
 import { renderPanel, panelOn } from './projectpanel.js'
 import { openRunDrawer } from './runs.js'
 
-const LAYOUT_KEY = 'hub.layout.v1'
+const LAYOUT_KEY = 'hub.layout.v2'
+const COLLAPSE_KEY = 'hub.collapsed.v1'
 const NODE_W = 230
+const GROUP_W = 200
 const RECENT = 60 * 60 * 1000
 let data = null
 let canvas = null
 let savedView = null
 let positions = {}
 let refreshTimer = null
+let groups = []
+let parentOf = {}
+let collapsed = new Set()
 
 const readLayout = () => {
   try {
@@ -28,6 +33,58 @@ const writeLayout = () => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify(positions))
   } catch {}
 }
+const readCollapsed = () => {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '[]'))
+  } catch {
+    return new Set()
+  }
+}
+const writeCollapsed = () => {
+  try {
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...collapsed]))
+  } catch {}
+}
+
+const dirOf = path => path.slice(0, path.lastIndexOf('/'))
+const keyOf = id => (id.startsWith('p:') ? id.slice(2) : id)
+const nodeId = key => (key.startsWith('g:') ? key : `p:${key}`)
+const posOf = id => (id === 'center' ? { x: 0, y: 0 } : positions[keyOf(id)])
+
+function buildTree(projects) {
+  const paths = new Set(projects.map(p => p.path))
+  const ownerOf = path => {
+    for (let d = dirOf(path); d.includes('/'); d = dirOf(d)) if (paths.has(d)) return d
+    return null
+  }
+  const byDir = new Map()
+  parentOf = {}
+  for (const p of projects) {
+    const owner = ownerOf(p.path)
+    if (owner) parentOf[p.path] = `p:${owner}`
+    else byDir.set(dirOf(p.path), [...(byDir.get(dirOf(p.path)) || []), p.path])
+  }
+  groups = []
+  for (const [dir, list] of [...byDir].sort((a, b) => b[1].length - a[1].length)) {
+    if (list.length < 2) {
+      parentOf[list[0]] = 'center'
+      continue
+    }
+    groups.push({ id: `g:${dir}`, dir, name: dir.split('/').pop(), children: list })
+    for (const path of list) parentOf[path] = `g:${dir}`
+  }
+}
+
+function hidden(path) {
+  const parent = parentOf[path]
+  if (!parent || parent === 'center') return false
+  if (parent.startsWith('g:')) return collapsed.has(parent)
+  return hidden(parent.slice(2))
+}
+
+const visibleProjects = () => data.projects.filter(p => !hidden(p.path))
+const descendants = id => data.projects.filter(p => parentOf[p.path] === id).flatMap(p => [p, ...descendants(`p:${p.path}`)])
+const isLive = p => projectExternal(p).length > 0 || projectProcs(p).some(x => x.status === 'running') || projectRuns(p).some(r => ACTIVE.has(r.status))
 
 const primaryServe = p => p.commands.find(c => c.long)
 const projectProcs = p => allProcs().filter(x => x.project === p.path)
@@ -37,9 +94,10 @@ const projectExternal = p => allExternal().filter(x => x.project === p.path)
 const CARD_H = 150
 const CARD_GAP = 32
 
-function sizeOf(path) {
-  const el = path && $(`[data-node="${CSS.escape(`p:${path}`)}"]`)
-  return { w: el?.offsetWidth || NODE_W, h: el?.offsetHeight || CARD_H }
+function sizeOf(key) {
+  const el = key && $(`[data-node="${CSS.escape(nodeId(key))}"]`)
+  const group = key?.startsWith('g:')
+  return { w: el?.offsetWidth || (group ? GROUP_W : NODE_W), h: el?.offsetHeight || (group ? 90 : CARD_H) }
 }
 
 function centerBox() {
@@ -60,28 +118,50 @@ function nearestFree(x, y, size, others) {
   return { x: Math.round(x), y: Math.round(y) }
 }
 
+function idealSpots(projects) {
+  const top = [...groups.map(g => ({ key: g.id, weight: g.children.length + 1 })), ...projects.filter(p => parentOf[p.path] === 'center').map(p => ({ key: p.path, weight: 1 }))]
+  const total = top.reduce((a, t) => a + t.weight, 0) || 1
+  const outer = Math.max(560, (projects.length * 280) / (2 * Math.PI))
+  const inner = Math.max(320, outer * 0.45)
+  const at = (a, r) => ({ x: Math.cos(a) * r, y: Math.sin(a) * r * 0.78 })
+  const spots = {}
+  let cursor = -Math.PI / 2
+  for (const t of top) {
+    const span = (t.weight / total) * Math.PI * 2
+    const mid = cursor + span / 2
+    const group = groups.find(g => g.id === t.key)
+    if (group) {
+      spots[t.key] = at(mid, inner)
+      group.children.forEach((path, i) => {
+        spots[path] = at(cursor + ((i + 1) / (group.children.length + 1)) * span, outer)
+      })
+    } else spots[t.key] = at(mid, outer)
+    cursor += span
+  }
+  return spots
+}
+
 function layout(projects) {
-  const n = projects.length
-  const radius = Math.max(380, (n * 270) / (2 * Math.PI))
+  buildTree(projects)
+  const spots = idealSpots(projects)
   const placed = [centerBox()]
   let changed = false
-  const saved = projects.filter(p => positions[p.path])
-  const fresh = projects.filter(p => !positions[p.path])
-  for (const p of saved) {
-    const size = sizeOf(p.path)
-    const spot = nearestFree(positions[p.path].x, positions[p.path].y, size, placed)
-    if (spot.x !== positions[p.path].x || spot.y !== positions[p.path].y) changed = true
-    positions[p.path] = spot
+  const put = (key, target) => {
+    const size = sizeOf(key)
+    const spot = nearestFree(target.x, target.y, size, placed)
+    if (spot.x !== positions[key]?.x || spot.y !== positions[key]?.y) changed = true
+    positions[key] = spot
     placed.push({ ...spot, ...size })
   }
-  for (const p of fresh) {
-    const i = projects.indexOf(p)
-    const a = -Math.PI / 2 + (i / Math.max(1, n)) * Math.PI * 2
-    const size = sizeOf(p.path)
-    const spot = nearestFree(Math.cos(a) * radius, Math.sin(a) * radius * 0.78, size, placed)
-    positions[p.path] = spot
-    placed.push({ ...spot, ...size })
-    changed = true
+  const keys = [...groups.map(g => g.id), ...projects.map(p => p.path)]
+  for (const key of keys.filter(k => positions[k])) put(key, positions[key])
+  for (const key of keys.filter(k => !positions[k])) {
+    const parent = parentOf[key]
+    if (parent?.startsWith('p:')) {
+      const base = posOf(parent)
+      const len = Math.hypot(base.x, base.y) || 1
+      put(key, { x: base.x + (base.x / len) * 300, y: base.y + (base.y / len) * 220 })
+    } else put(key, spots[key] || { x: 0, y: 0 })
   }
   if (changed) writeLayout()
   return changed
@@ -182,6 +262,29 @@ function centerHtml() {
   </div>`
 }
 
+const matches = (p, q) => !q || `${p.name} ${p.path} ${p.types.join(' ')} ${p.git?.branch || ''}`.toLowerCase().includes(q)
+
+function groupHtml(g, q) {
+  const pos = positions[g.id]
+  const open = !collapsed.has(g.id)
+  const kids = descendants(g.id)
+  const live = kids.filter(isLive).length
+  const agents = kids.reduce((a, p) => a + projectRuns(p).filter(r => ACTIVE.has(r.status)).length, 0)
+  const match = !q || g.name.toLowerCase().includes(q) || kids.some(p => matches(p, q))
+  return `<div class="node gnode ${open ? 'open' : ''} ${live ? 'running' : ''} ${agents ? 'thinking' : ''} ${match ? '' : 'dim'}" data-node="${esc(g.id)}" data-x="${pos.x}" data-y="${pos.y}" style="left:${pos.x}px;top:${pos.y}px;width:${GROUP_W}px" title="${esc(g.dir)}">
+    <div class="row" style="gap:10px">
+      <div class="gicon">${icon('folder')}</div>
+      <div class="col" style="flex:1;min-width:0"><b class="ellipsis">${esc(g.name)}</b><span class="small muted ellipsis">${esc(dirOf(g.dir))}</span></div>
+      <span class="gchev">${icon('right')}</span>
+    </div>
+    <div class="nmeta">
+      <span class="chip">${icon('folder')}${kids.length}</span>
+      ${live ? `<span class="chip ok"><span class="live-dot"></span>${live}</span>` : ''}
+      ${agents ? `<span class="chip on">${icon('bot')}${agents}</span>` : ''}
+    </div>
+  </div>`
+}
+
 function projectHtml(p, q) {
   const pos = positions[p.path]
   const procs = projectProcs(p)
@@ -190,7 +293,7 @@ function projectHtml(p, q) {
   const agents = projectRuns(p).filter(r => ACTIVE.has(r.status))
   const serve = primaryServe(p)
   const serving = serve && running.find(x => x.commandId === serve.id)
-  const match = !q || `${p.name} ${p.path} ${p.types.join(' ')} ${p.git?.branch || ''}`.toLowerCase().includes(q)
+  const match = matches(p, q)
   const sel = state.ui.homeSel === p.path
   const url = [...running.flatMap(x => x.urls), ...ext.flatMap(x => x.urls)][0]
   const live = running.length + ext.length
@@ -244,16 +347,24 @@ function renderLinks() {
   let edges = ''
   let sats = ''
   const center = $('.cnode')
+  const shown = visibleProjects()
   const blockers = [
     { x: -(center?.offsetWidth || 270) / 2, y: -(center?.offsetHeight || 150) / 2, w: center?.offsetWidth || 270, h: center?.offsetHeight || 150, owner: 'center' },
-    ...data.projects.map(p => ({ ...cardBox(p.path), owner: p.path }))
+    ...groups.map(g => {
+      const size = sizeOf(g.id)
+      return { x: positions[g.id].x - size.w / 2, y: positions[g.id].y - size.h / 2, ...size, owner: g.id }
+    }),
+    ...shown.map(p => ({ ...cardBox(p.path), owner: p.path }))
   ]
-  const lines = data.projects.map(p => [0, 0, positions[p.path].x, positions[p.path].y])
-  for (const p of data.projects) {
-    const pos = positions[p.path]
+  const links = [...groups.map(g => ['center', g.id, descendants(g.id).some(isLive)]), ...shown.map(p => [parentOf[p.path] || 'center', `p:${p.path}`, isLive(p)])]
+  const lines = links.map(([a, b]) => [posOf(a).x, posOf(a).y, posOf(b).x, posOf(b).y])
+  for (const [a, b, live] of links) {
+    const from = posOf(a)
+    const to = posOf(b)
+    edges += `<path class="edge ${live ? 'live' : ''} ${a.startsWith('g:') ? 'child' : ''}" d="${edgePath(from.x, from.y, to.x, to.y)}"/>`
+  }
+  for (const p of shown) {
     const items = satItems(p)
-    const live = projectExternal(p).length || projectProcs(p).some(x => x.status === 'running') || projectRuns(p).some(r => ACTIVE.has(r.status))
-    edges += `<path class="edge ${live ? 'live' : ''}" d="${edgePath(0, 0, pos.x, pos.y)}"/>`
     if (!items.length) continue
     for (const s of placeSats(p, items, blockers, lines)) {
       edges += `<path class="edge sat ${s.item.status}" d="${edgePath(s.from[0], s.from[1], s.x, s.y)}"/>`
@@ -268,13 +379,31 @@ function render() {
   if (!data || !$('#nodes')) return
   if (canvas?.isDragging()) return renderLinks()
   const q = (state.ui.homeQ || '').toLowerCase().trim()
-  $('#nodes').innerHTML = centerHtml() + data.projects.map(p => projectHtml(p, q)).join('')
+  $('#nodes').innerHTML = centerHtml() + groups.map(g => groupHtml(g, q)).join('') + visibleProjects().map(p => projectHtml(p, q)).join('')
   renderLinks()
 }
 
-function settle(path) {
-  const others = [centerBox(), ...data.projects.filter(p => p.path !== path).map(p => ({ ...positions[p.path], ...sizeOf(p.path) }))]
-  positions[path] = nearestFree(positions[path].x, positions[path].y, sizeOf(path), others)
+function settle(key) {
+  const keys = [...groups.map(g => g.id), ...visibleProjects().map(p => p.path)].filter(k => k !== key)
+  const others = [centerBox(), ...keys.map(k => ({ ...positions[k], ...sizeOf(k) }))]
+  positions[key] = nearestFree(positions[key].x, positions[key].y, sizeOf(key), others)
+}
+
+function toggleGroup(id, open = collapsed.has(id)) {
+  if (open) collapsed.delete(id)
+  else collapsed.add(id)
+  writeCollapsed()
+  render()
+}
+
+function reveal(path) {
+  for (let parent = parentOf[path]; parent && parent !== 'center'; parent = parentOf[keyOf(parent)]) {
+    if (parent.startsWith('g:')) {
+      collapsed.delete(parent)
+      break
+    }
+  }
+  writeCollapsed()
 }
 
 function updateCenter() {
@@ -283,7 +412,7 @@ function updateCenter() {
 }
 
 function bbox() {
-  const pts = [{ x: 0, y: 0 }, ...Object.entries(positions).filter(([k]) => data.projects.some(p => p.path === k)).map(([, v]) => v)]
+  const pts = [{ x: 0, y: 0 }, ...groups.map(g => positions[g.id]), ...visibleProjects().map(p => positions[p.path])]
   const xs = pts.map(p => p.x)
   const ys = pts.map(p => p.y)
   return { x: Math.min(...xs) - NODE_W / 2, y: Math.min(...ys) - 80, w: Math.max(...xs) - Math.min(...xs) + NODE_W, h: Math.max(...ys) - Math.min(...ys) + 200 }
@@ -292,6 +421,7 @@ function bbox() {
 function openPanel(path, tab) {
   const p = data?.projects.find(x => x.path === path)
   if (!p && path !== null) return
+  if (p && hidden(p.path)) reveal(p.path)
   state.ui.homeSel = path
   if (tab) state.ui.panelTab = tab
   const panel = $('#ppanel')
@@ -331,6 +461,7 @@ async function load() {
 
 pages.home = async main => {
   positions = readLayout()
+  collapsed = readCollapsed()
   main.innerHTML = `<div class="home">
     <div class="viewport" id="vp"><div class="world" id="world"><svg class="edges" id="edges"></svg><div id="sats"></div><div id="nodes"></div></div></div>
     <div class="hud tl">
@@ -356,23 +487,31 @@ pages.home = async main => {
       savedView = { ...v }
     },
     onDrag: (id, x, y) => {
-      if (!id.startsWith('p:')) return
-      positions[id.slice(2)] = { x: Math.round(x), y: Math.round(y) }
-      const el = $(`[data-node="${CSS.escape(id)}"]`)
-      el.style.left = `${x}px`
-      el.style.top = `${y}px`
-      el.dataset.x = x
-      el.dataset.y = y
+      if (!id.startsWith('p:') && !id.startsWith('g:')) return
+      const key = keyOf(id)
+      const dx = Math.round(x) - positions[key].x
+      const dy = Math.round(y) - positions[key].y
+      const moved = [key, ...descendants(id).map(p => p.path)]
+      for (const k of moved) {
+        positions[k] = { x: positions[k].x + dx, y: positions[k].y + dy }
+        const el = $(`[data-node="${CSS.escape(nodeId(k))}"]`)
+        if (!el) continue
+        el.style.left = `${positions[k].x}px`
+        el.style.top = `${positions[k].y}px`
+        el.dataset.x = positions[k].x
+        el.dataset.y = positions[k].y
+      }
       renderLinks()
     },
     onDragEnd: id => {
-      if (id.startsWith('p:')) settle(id.slice(2))
+      if (id.startsWith('p:') || id.startsWith('g:')) settle(keyOf(id))
       writeLayout()
       render()
     },
     onTap: id => {
       if (!id) return closePanel()
       if (id === 'center') return openPanel(null)
+      if (id.startsWith('g:')) return toggleGroup(id)
       if (id.startsWith('p:')) return openPanel(id.slice(2))
       const [, kind, sid] = id.split(':')
       if (kind === 'run') openRunDrawer(sid)
@@ -396,6 +535,7 @@ pages.home = async main => {
     const q = e.target.value.toLowerCase().trim()
     const p = data?.projects.find(x => `${x.name} ${x.path}`.toLowerCase().includes(q))
     if (!p) return
+    reveal(p.path)
     const pos = positions[p.path]
     canvas.focus(pos.x, pos.y)
     openPanel(p.path)
