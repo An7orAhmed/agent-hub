@@ -110,6 +110,18 @@ textarea { height: auto; padding: 10px 12px; resize: vertical; }
 .g3 { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .tiles { display: flex; flex-wrap: wrap; }
 .tiles > * { flex: 1 1 170px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 10px; }
+.stats .tile { padding: 12px; gap: 4px; min-width: 0; }
+.stats .tile .k { font-size: 11.5px; gap: 5px; }
+.stats .tile .k svg.i { width: 14px; height: 14px; }
+.stats .tile .v { font-size: clamp(17px, 1.7vw, 24px); }
+.stats .tile .s { font-size: 11px; color: var(--muted); }
+@media (max-width: 1100px) {
+  .stats { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-width: 0; }
 a.card { color: inherit; }

@@ -162,23 +162,23 @@ pages.overview = async main => {
   const enabledPlugins = plugins.claude.filter(p => p.enabled).length
   const days = fillDays(usage.days, 30).map(d => ({ date: d.date, ...d.byAgent }))
   const series = Object.keys(AGENT_SERIES).filter(k => usage.agents.some(a => a.agent === k)).map(k => ({ key: k, label: agentName(k), color: AGENT_SERIES[k] }))
-  const tile = (href, ic, k, v, s = '') => `<a class="card tile click" href="#/${href}"><div class="k">${icon(ic)}${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</a>`
+  const tile = (href, ic, k, v, s = '') => `<a class="card tile click" href="#/${href}" title="${esc(k)}"><div class="k">${icon(ic)}<span class="ellipsis">${k}</span></div><div class="v ellipsis">${v}</div><div class="s ellipsis">${s || '&nbsp;'}</div></a>`
   const rtk = savers.rtk
   const cave = savers.caveman
   const todayDate = new Date().toLocaleDateString('en-CA')
   const today = usage.days.find(d => d.date === todayDate)
   const todaySessions = sessions.filter(x => x.end && new Date(x.end).toLocaleDateString('en-CA') === todayDate).length
   main.innerHTML = top('Overview') + `
-    <div class="grid tiles">
-      ${tile('usage', 'coins', 'Tokens used', fmt(usage.total.total), `${fmt(usage.total.output)} output`)}
+    <div class="stats">
+      ${tile('usage', 'coins', 'Tokens', fmt(usage.total.total), `${fmt(usage.total.output)} out`)}
       ${tile('usage', 'sun', 'Today', fmt(today?.total || 0), `${todaySessions} session${todaySessions === 1 ? '' : 's'}`)}
-      ${tile('sessions', 'history', 'Sessions', fmt(sessions.length), 'Claude and Codex')}
-      ${tile('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length} known`)}
-      ${tile('mcp', 'plug', 'MCP servers', mcpCount, mcpCount ? '' : 'Add one')}
+      ${tile('sessions', 'history', 'Sessions', fmt(sessions.length), 'all time')}
+      ${tile('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length}`)}
+      ${tile('mcp', 'plug', 'MCP', mcpCount, mcpCount ? '' : 'Add one')}
       ${tile('skills', 'sparkles', 'Skills', skills.length)}
       ${tile('plugins', 'puzzle', 'Plugins', `${enabledPlugins}/${plugins.claude.length}`, 'enabled')}
-      ${rtk.installed ? tile('usage/savers', 'terminal', 'rtk savings', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} tokens saved`) : ''}
-      ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? esc(MODE_LABELS[cave.mode] || cave.mode) : 'Off', cave.enabled ? (cave.mode === 'off' ? 'Off by default' : 'Default mode') : 'Plugin disabled') : ''}
+      ${rtk.installed ? tile('usage/savers', 'terminal', 'rtk', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} saved`) : ''}
+      ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? esc(MODE_LABELS[cave.mode] || cave.mode) : 'Off', cave.enabled ? 'default' : 'disabled') : ''}
     </div>
     <div class="card section">
       <h3>${icon('chart')}Daily tokens<span class="sp"></span><a class="small" href="#/usage">Details</a></h3>
