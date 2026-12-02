@@ -375,6 +375,15 @@ function renderLinks() {
   $('#sats').innerHTML = sats
 }
 
+let renderFrame = 0
+const scheduleRender = () => {
+  if (document.hidden) return
+  renderFrame ||= requestAnimationFrame(() => {
+    renderFrame = 0
+    render()
+  })
+}
+
 function render() {
   if (!data || !$('#nodes')) return
   if (canvas?.isDragging()) return renderLinks()
@@ -561,17 +570,19 @@ pages.home = async main => {
 
 const onHome = () => Boolean($('.home'))
 
-subscribe('proc.update', () => onHome() && render())
-subscribe('proc.delete', () => onHome() && render())
-subscribe('run.update', () => onHome() && render())
-subscribe('run.delete', () => onHome() && render())
-subscribe('system', () => onHome() && updateCenter())
-subscribe('external', () => onHome() && render())
+let lastLoad = 0
+for (const type of ['proc.update', 'proc.delete', 'run.update', 'run.delete', 'external']) subscribe(type, () => onHome() && scheduleRender())
+subscribe('system', () => onHome() && !document.hidden && updateCenter())
 subscribe('changed', () => {
-  if (!onHome()) return
-  clearTimeout(refreshTimer)
-  refreshTimer = setTimeout(() => onHome() && load().catch(() => {}), 4000)
+  if (!onHome() || refreshTimer) return
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null
+    if (!onHome() || document.hidden || canvas?.isDragging()) return
+    lastLoad = Date.now()
+    load().catch(() => {})
+  }, Math.max(3000, 15000 - (Date.now() - lastLoad)))
 })
+document.addEventListener('visibilitychange', () => !document.hidden && onHome() && scheduleRender())
 
 on('homeZoom', el => canvas?.zoomBy(Number(el.dataset.z)))
 on('homeFit', () => data && canvas?.fit(bbox()))

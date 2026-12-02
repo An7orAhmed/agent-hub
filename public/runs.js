@@ -132,21 +132,43 @@ export async function openRunDrawer(id) {
   bindReply(body)
 }
 
+const queued = new Map()
+let frame = 0
+
+function paintStreams() {
+  frame = 0
+  for (const [id, fresh] of queued) {
+    const meta = getRunMeta(id)
+    const draft = drafts.get(id)
+    $$(`[data-stream="${id}"]`).forEach(stream => {
+      const stick = stream.scrollTop + stream.clientHeight >= stream.scrollHeight - 40
+      let box = $('.draft', stream)
+      if (fresh.length) {
+        box?.remove()
+        box = null
+        stream.insertAdjacentHTML('beforeend', fresh.map(e => eventHtml(e, meta?.agent)).join(''))
+      }
+      if (draft && box) box.firstChild.nodeValue = draft
+      else if (draft) stream.insertAdjacentHTML('beforeend', draftHtml(id))
+      else box?.remove()
+      if (stick) scrollDown(stream)
+    })
+  }
+  queued.clear()
+}
+
 subscribe('run.event', ({ id, event }) => {
   const list = events.get(id)
+  if (!queued.has(id)) queued.set(id, [])
   if (event.kind === 'delta') drafts.set(id, (drafts.get(id) || '') + event.text)
   else {
     if (event.kind === 'text' || event.kind === 'done' || event.kind === 'error') drafts.delete(id)
-    list?.push(event)
+    if (list) {
+      list.push(event)
+      queued.get(id).push(event)
+    }
   }
-  const meta = getRunMeta(id)
-  $$(`[data-stream="${id}"]`).forEach(stream => {
-    const stick = stream.scrollTop + stream.clientHeight >= stream.scrollHeight - 40
-    $('.draft', stream)?.remove()
-    if (event.kind !== 'delta' && list) stream.insertAdjacentHTML('beforeend', eventHtml(event, meta?.agent))
-    stream.insertAdjacentHTML('beforeend', draftHtml(id))
-    if (stick) scrollDown(stream)
-  })
+  frame ||= requestAnimationFrame(paintStreams)
 })
 
 subscribe('run.update', ({ run: r }) => {

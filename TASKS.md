@@ -82,3 +82,4 @@
 - Gemini and OpenCode session history when they write any
 - Edit MCP server in place (now remove and add)
 - [x] Home canvas folder groups (Flutter, Web, Python) with collapse
+- [x] Speed: session scan in worker thread, git status in background (4 at a time), batched token stream, throttled refresh
