@@ -9,7 +9,7 @@ import { listSkills, createSkill, copySkill, deleteSkill } from './lib/skills.js
 import { listPlugins, togglePlugin } from './lib/plugins.js'
 import { listSessions, usage, transcript, prompts, ensureScan } from './lib/sessions.js'
 import { listContext } from './lib/context.js'
-import { saversStatus } from './lib/savers.js'
+import { saversStatus, setCavemanMode } from './lib/savers.js'
 
 const PORT = Number(process.env.PORT || 9999)
 const HOST = '127.0.0.1'
@@ -55,6 +55,7 @@ route('POST', '/api/rescan', async () => {
   return { ok: true }
 })
 route('GET', '/api/savers', () => saversStatus())
+route('POST', '/api/caveman/mode', ({ body }) => setCavemanMode(body.mode))
 
 route('GET', '/api/backups', () => listBackups())
 route('GET', '/api/backups/view', ({ query }) => readBackup(query.get('id') || ''))

@@ -14,6 +14,7 @@ const PAGES = [
   { id: 'backups', label: 'Backups', icon: 'archive' }
 ]
 
+const MODE_LABELS = { off: 'Off', lite: 'Lite', full: 'Full', ultra: 'Ultra', 'wenyan-lite': '文 Lite', wenyan: '文', 'wenyan-ultra': '文 Ultra' }
 const AGENT_SERIES = { claude: '--series-1', codex: '--series-2' }
 const state = { agents: [], ui: {} }
 const handlers = {}
@@ -164,16 +165,20 @@ pages.overview = async main => {
   const tile = (href, ic, k, v, s = '') => `<a class="card tile click" href="#/${href}"><div class="k">${icon(ic)}${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</a>`
   const rtk = savers.rtk
   const cave = savers.caveman
+  const todayDate = new Date().toLocaleDateString('en-CA')
+  const today = usage.days.find(d => d.date === todayDate)
+  const todaySessions = sessions.filter(x => x.end && new Date(x.end).toLocaleDateString('en-CA') === todayDate).length
   main.innerHTML = top('Overview') + `
     <div class="grid tiles">
       ${tile('usage', 'coins', 'Tokens used', fmt(usage.total.total), `${fmt(usage.total.output)} output`)}
+      ${tile('usage', 'sun', 'Today', fmt(today?.total || 0), `${todaySessions} session${todaySessions === 1 ? '' : 's'}`)}
       ${tile('sessions', 'history', 'Sessions', fmt(sessions.length), 'Claude and Codex')}
       ${tile('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length} known`)}
       ${tile('mcp', 'plug', 'MCP servers', mcpCount, mcpCount ? '' : 'Add one')}
       ${tile('skills', 'sparkles', 'Skills', skills.length)}
       ${tile('plugins', 'puzzle', 'Plugins', `${enabledPlugins}/${plugins.claude.length}`, 'enabled')}
       ${rtk.installed ? tile('usage/savers', 'terminal', 'rtk savings', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} tokens saved`) : ''}
-      ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? `<span style="text-transform:capitalize">${esc(cave.mode)}</span>` : 'Off', cave.enabled ? 'Short replies on' : 'Plugin disabled') : ''}
+      ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? esc(MODE_LABELS[cave.mode] || cave.mode) : 'Off', cave.enabled ? (cave.mode === 'off' ? 'Off by default' : 'Default mode') : 'Plugin disabled') : ''}
     </div>
     <div class="card section">
       <h3>${icon('chart')}Daily tokens<span class="sp"></span><a class="small" href="#/usage">Details</a></h3>
@@ -585,7 +590,7 @@ pages.usage = async (main, arg) => {
       <div class="card">
         <h3>${icon('terminal')}rtk<span class="sp"></span>${rtk.installed ? `<span class="chip ok">${esc(rtk.version)}</span>` : '<span class="chip bad">Missing</span>'}</h3>
         <div class="small muted" style="margin:-6px 0 12px">Trims command output before the AI reads it</div>
-        ${rtk.installed ? `<div class="grid tiles" style="grid-template-columns:repeat(3,1fr)">
+        ${rtk.installed ? `<div class="grid" style="grid-template-columns:repeat(3,1fr)">
           <div class="tile"><div class="k">Saved</div><div class="v">${fmt(rtk.gain.summary.total_saved)}</div></div>
           <div class="tile"><div class="k">Avg</div><div class="v">${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%</div></div>
           <div class="tile"><div class="k">Commands</div><div class="v">${fmt(rtk.gain.summary.total_commands)}</div></div>
@@ -594,15 +599,23 @@ pages.usage = async (main, arg) => {
       <div class="card">
         <h3>${icon('msg')}Caveman<span class="sp"></span>${cave.installed ? `<button class="switch ${cave.enabled ? 'on' : ''}" data-act="pluginToggle" data-id="${esc(cave.id)}" data-on="${cave.enabled}" aria-label="Enable caveman"></button>` : '<span class="chip">Not installed</span>'}</h3>
         <div class="small muted" style="margin:-6px 0 12px">Makes Claude reply in fewer words</div>
-        ${cave.installed ? `<div class="grid tiles" style="grid-template-columns:repeat(3,1fr)">
-          <div class="tile"><div class="k">Mode</div><div class="v" style="text-transform:capitalize">${esc(cave.mode)}</div></div>
-          <div class="tile"><div class="k">Sessions</div><div class="v">${fmt(cave.sessions)}</div></div>
-          <div class="tile"><div class="k">Last</div><div class="v" style="font-size:18px">${ago(cave.lastUsed) || '–'}</div></div>
-        </div>` : ''}
+        ${cave.installed ? `
+          <div class="small muted" style="margin-bottom:6px">Default mode · new sessions</div>
+          <div class="tabs" style="margin-bottom:14px">${cave.modes.map(m => `<button class="tab ${m === cave.mode ? 'on' : ''}" data-act="caveMode" data-mode="${m}" ${cave.enabled ? '' : 'disabled'}>${esc(MODE_LABELS[m] || m)}</button>`).join('')}</div>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+            <div class="tile"><div class="k">Last session</div><div class="v" style="font-size:18px">${esc(MODE_LABELS[cave.lastMode] || cave.lastMode || '–')}</div></div>
+            <div class="tile"><div class="k">Sessions</div><div class="v" style="font-size:18px">${fmt(cave.sessions)}</div></div>
+            <div class="tile"><div class="k">Last used</div><div class="v" style="font-size:18px">${ago(cave.lastUsed) || '–'}</div></div>
+          </div>` : ''}
       </div>
     </div>`
   if (arg === 'savers') $('#savers').scrollIntoView({ behavior: 'smooth' })
 }
+
+on('caveMode', async el => {
+  await run(api('/api/caveman/mode', { method: 'POST', body: { mode: el.dataset.mode } }), `Caveman ${MODE_LABELS[el.dataset.mode]} · new sessions`)
+  route()
+})
 
 on('range', el => {
   state.ui.range = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r)

@@ -108,7 +108,8 @@ textarea { height: auto; padding: 10px 12px; resize: vertical; }
 .grid { display: grid; gap: 14px; }
 .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .g3 { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-.tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.tiles { display: flex; flex-wrap: wrap; }
+.tiles > * { flex: 1 1 170px; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-width: 0; }
 a.card { color: inherit; }
