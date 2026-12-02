@@ -81,3 +81,4 @@
 - Installers for Factory Droid, Trae, Vibe, Oh My Pi, Hermes
 - Gemini and OpenCode session history when they write any
 - Edit MCP server in place (now remove and add)
+- [x] Home canvas folder groups (Flutter, Web, Python) with collapse
