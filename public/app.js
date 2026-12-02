@@ -4,7 +4,11 @@ import { stackedBars, hbars } from './charts.js'
 import { PAGES, MODE_LABELS, AGENT_SERIES, state, on, agentOf, agentName, dot, avatar, chartWidth, top, match, pages, fillDays, renderSide, bindSearch, openFile, agentPicker, bindPicker, nav, handlers } from './shared.js'
 import { budgetCard, liveCard, refreshLive, startLivePoll } from './insights.js'
 import './tracker.js'
+import './runs.js'
+import { connect, subscribe, activeCount } from './live.js'
 import { installBadge, manageTab } from './manage.js'
+import './home.js'
+import { extTabs } from './extensions.js'
 
 
 pages.overview = async main => {
@@ -123,7 +127,7 @@ pages.agents = async (main, id) => {
 
 pages.mcp = async main => {
   const actions = `<button class="btn primary" data-act="mcpAdd">${icon('plus')}<span class="hide-sm">Add server</span></button>`
-  main.innerHTML = top('MCP servers', { search: 'Search servers', actions }) + loading()
+  main.innerHTML = top('Extensions', { search: 'Search servers', actions }) + extTabs('mcp') + loading()
   const groups = await api('/api/mcp')
   state.mcp = groups
   const render = () => {
@@ -150,7 +154,7 @@ pages.mcp = async main => {
       </div>`
     }).join('') + idleCard
   }
-  main.innerHTML = top('MCP servers', { search: 'Search servers', actions }) + '<div class="grid" id="mcp"></div>'
+  main.innerHTML = top('Extensions', { search: 'Search servers', actions }) + extTabs('mcp') + '<div class="grid" id="mcp"></div>'
   render()
   bindSearch(render)
 }
@@ -231,7 +235,7 @@ on('mcpToggle', async el => {
 })
 
 pages.plugins = async main => {
-  main.innerHTML = top('Plugins', { search: 'Search plugins' }) + loading()
+  main.innerHTML = top('Extensions', { search: 'Search plugins' }) + extTabs('plugins') + loading()
   const data = await api('/api/plugins')
   const render = () => {
     const list = data.claude.filter(p => match(state.ui.q, p.name, p.description, p.marketplace))
@@ -257,7 +261,7 @@ pages.plugins = async main => {
       <div class="card list">${data.marketplaces.map(m => `
         <div class="item" style="cursor:default">${icon('store')}<b>${esc(m.name)}</b><span class="small muted mono ellipsis">${esc(m.source)}</span><div class="sp"></div><span class="small muted">${ago(Date.parse(m.updatedAt))}</span></div>`).join('')}</div>` : ''}`
   }
-  main.innerHTML = top('Plugins', { search: 'Search plugins' }) + '<div id="plugins"></div>'
+  main.innerHTML = top('Extensions', { search: 'Search plugins' }) + extTabs('plugins') + '<div id="plugins"></div>'
   render()
   bindSearch(render)
 }
@@ -357,7 +361,7 @@ pages.context = async main => {
       <div class="section-title section">${icon('brain')}Memory<span class="chip">${memory.length}</span></div>
       ${Object.keys(groups).length ? Object.entries(groups).map(([g, files]) => `
         <div class="card" style="margin-bottom:12px"><h3>${icon('folder')}<span class="ellipsis">${esc(g)}</span><span class="chip">${files.length}</span></h3>
-          <div class="list">${files.map(f => `<div class="item" data-act="open" data-path="${esc(f.path)}">${icon('file')}<span class="ellipsis" style="flex:1">${esc(f.label)}</span><span class="small muted">${ago(f.mtime)}</span></div>`).join('')}</div>
+          <div class="list">${files.map(f => `<div class="item" data-act="openMem" data-path="${esc(f.path)}" data-title="${esc(f.label)}">${icon(f.label === 'MEMORY' ? 'list' : 'brain')}<span class="ellipsis" style="flex:1">${esc(f.label)}</span><span class="small muted">${ago(f.mtime)}</span><button class="btn sm icon danger play" data-act="memDelete" data-path="${esc(f.path)}" title="Delete">${icon('trash')}</button></div>`).join('')}</div>
         </div>`).join('') : empty('brain', 'No memory files')}`
   }
   main.innerHTML = top('Context', { search: 'Search' }) + '<div id="ctx"></div>'
@@ -380,7 +384,7 @@ pages.sessions = async main => {
     $('#histfilters').innerHTML = ['all', ...agentsIn].map(x => `<button class="chip ${x === f ? 'on' : ''}" data-act="histAgent" data-f="${x}">${x === 'all' ? 'All' : `${dot(x)}${esc(agentName(x))}`}</button>`).join('') + `<span class="small muted">${list.length}</span>` + (tab === 'sessions' ? `<div class="sp" style="flex:1"></div><div class="tabs">${[['recent', 'clock'], ['tokens', 'coins'], ['cost', 'dollar']].map(([k, ic]) => `<button class="tab ${sort === k ? 'on' : ''}" data-act="histSort" data-s="${k}" title="Sort by ${k}">${icon(ic)}</button>`).join('')}</div>` : '')
     $('#hist').innerHTML = !list.length ? empty('history', 'Nothing found') : tab === 'sessions'
       ? list.slice(0, 300).map(s => `
-        <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-title="${esc(s.title || s.firstPrompt || 'Session')}">
+        <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(shortPath(s.project))}" data-title="${esc(s.title || s.firstPrompt || 'Session')}">
           ${dot(s.agent)}
           <div class="col" style="flex:1">
             <b class="ellipsis">${esc(s.title || s.firstPrompt || 'Untitled')}</b>
@@ -421,9 +425,10 @@ on('copyText', async el => {
 })
 
 on('session', async el => {
-  const { agent, id, title } = el.dataset
+  const { agent, id, title, project, sid } = el.dataset
   if (!id) return toast('Only subagent logs found', 'bad')
-  drawer(title, loading(), { sub: agentName(agent) })
+  const cont = project ? `<button class="btn sm primary" data-act="continueSession" data-agent="${agent}" data-id="${esc(id)}" data-sid="${esc(sid || '')}" data-project="${esc(project)}">${icon('play')}<span class="hide-sm">Continue</span></button>` : ''
+  drawer(title, loading(), { sub: agentName(agent), actions: cont })
   const t = await api(`/api/sessions/${agent}/transcript?id=${encodeURIComponent(id)}`).catch(e => ({ error: e.message }))
   if (t.error) return ($('.drawer-body').innerHTML = empty('alert', t.error))
   const time = v => v ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
@@ -591,6 +596,15 @@ on('bkRestore', async el => {
 })
 
 on('open', el => openFile(el.dataset.path, { title: el.dataset.title }))
+on('openMem', el => openFile(el.dataset.path, { title: el.dataset.title, deletable: true }))
+on('memDelete', async el => {
+  const name = el.dataset.path.split('/').pop()
+  if (!await confirmBox('Delete memory', `Delete ${name}? Its line in MEMORY.md is removed too. You can restore it from Backups → Trash.`)) return
+  const out = await run(api('/api/memory', { method: 'DELETE', body: { path: el.dataset.path } }), 'Memory deleted').catch(() => null)
+  if (!out) return
+  closeLayer()
+  route()
+})
 on('close', () => closeLayer())
 on('agentTab', el => {
   state.ui.agentTab = el.dataset.tab
@@ -629,14 +643,16 @@ document.addEventListener('keydown', e => {
 let lastPage = null
 
 async function route() {
-  const [page = 'overview', arg] = location.hash.replace(/^#\/?/, '').split('/')
-  const fn = pages[page] || pages.overview
+  const [page = 'home', arg] = location.hash.replace(/^#\/?/, '').split('/')
+  const fn = pages[page] || pages.home
   if (page !== lastPage) {
     state.ui.q = ''
     lastPage = page
   }
   renderSide(page)
+  updateRunBadge()
   const main = $('#main')
+  main.classList.toggle('canvas-page', page === 'home' || !pages[page])
   try {
     await fn(main, arg && decodeURIComponent(arg))
   } catch (e) {
@@ -653,5 +669,42 @@ window.addEventListener('resize', debounce(() => {
 }, 300))
 
 nav.route = route
+
+function updateRunBadge() {
+  const el = $('#runcount')
+  if (!el) return
+  const n = activeCount()
+  el.textContent = n || ''
+  el.classList.toggle('busy', n > 0)
+}
+
+const REFRESH = { sessions: ['sessions', 'usage', 'insights', 'tracker'], tracker: ['tracker'] }
+let refreshTimer = null
+let lastRefresh = 0
+
+subscribe('run.update', updateRunBadge)
+subscribe('hello', updateRunBadge)
+subscribe('connection', ({ online }) => {
+  const t = $('#livetext')
+  if (t) t.textContent = online ? 'Live' : 'Offline'
+})
+subscribe('changed', ({ topic }) => {
+  if (lastPage === 'overview') {
+    api('/api/live').then(refreshLive).catch(() => {})
+    return
+  }
+  if (!REFRESH[topic]?.includes(lastPage)) return
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(async () => {
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+    if (typing || $('#layer').innerHTML) return
+    lastRefresh = Date.now()
+    const y = scrollY
+    await route()
+    scrollTo(0, y)
+  }, Math.max(1500, 15000 - (Date.now() - lastRefresh)))
+})
+
+connect()
 state.agents = await api('/api/agents')
 route()

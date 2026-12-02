@@ -1,0 +1,491 @@
+import { icon } from './icons.js'
+import { $, $$, esc, api, bytes, ago, usd, run, toast, confirmBox, loading, empty } from './core.js'
+import { on, state, dot, agentName } from './shared.js'
+import { subscribe, allProcs, allRuns, getSystem, ACTIVE } from './live.js'
+import { openNewRun, PERM_LABELS } from './runs.js'
+import { typeBadge } from './types.js'
+
+const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
+const RISK = { safe: ['ok', 'Safe'], redownload: ['', 'Re-download'], caution: ['bad', 'Careful'] }
+const KIND = { cache: 'Cache', build: 'Build', deps: 'Packages' }
+const GROUPS = [['serve', 'Serve'], ['task', 'Tasks'], ['setup', 'Setup']]
+let hooks = {}
+let current = null
+let devicesCache = null
+
+export const panelOn = h => {
+  hooks = h
+}
+
+const procsOf = p => allProcs().filter(x => x.project === p.path)
+const latestFor = (p, cmdId) => procsOf(p).find(x => x.commandId === cmdId)
+
+function header(p) {
+  const g = p.git
+  return `<div class="pp-head">
+    ${typeBadge(p.types[0], 'lg')}
+    <div class="col" style="flex:1;min-width:0"><b class="ellipsis" style="font-size:15px">${esc(p.name)}</b><span class="small muted ellipsis mono">${esc(p.path)}</span></div>
+    <button class="btn icon" data-act="homeClose" title="Close">${icon('x')}</button>
+  </div>
+  <div class="pp-sub chips">
+    ${p.types.map(t => `<span class="chip">${esc(t)}</span>`).join('')}
+    ${(p.tools || []).filter(t => !p.types.includes(t.name)).map(t => `<span class="chip on" title="Detected from ${esc(t.via)}">${icon('wrench')}${esc(t.name)}</span>`).join('')}
+    ${g?.branch ? `<span class="chip">${icon('branch')}${esc(g.branch)}${g.ahead ? ` ↑${g.ahead}` : ''}${g.behind ? ` ↓${g.behind}` : ''}</span>` : ''}
+    ${g?.changed ? `<span class="chip on">±${g.changed}</span>` : ''}
+    ${p.cost ? `<span class="chip">${usd(p.cost)}</span>` : ''}
+    <span class="sp" style="flex:1"></span>
+    <button class="btn sm icon" data-act="ppOpenApp" data-app="vscode" title="VS Code">${icon('code')}</button>
+    <button class="btn sm icon" data-act="ppOpenApp" data-app="finder" title="Finder">${icon('folder')}</button>
+    <button class="btn sm icon" data-act="ppOpenApp" data-app="terminal" title="Terminal">${icon('terminal')}</button>
+  </div>
+  <div class="tabs pp-tabs">${TABS.map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
+}
+
+function cmdRow(p, c) {
+  const last = latestFor(p, c.id)
+  const running = last?.status === 'running'
+  const devices = c.device ? `<select class="pp-device" data-nodrag>${(devicesCache || []).map(d => `<option value="${esc(d.id)}" ${d.id === state.ui.flutterDevice ? 'selected' : ''}>${esc(d.name)}</option>`).join('') || '<option value="">Loading devices…</option>'}</select>` : ''
+  return `<div class="pp-cmd ${running ? 'running' : ''}">
+    <div class="col" style="flex:1;min-width:0">
+      <div class="row" style="gap:6px"><b>${esc(c.label)}</b>${c.needed ? '<span class="chip bad">needed</span>' : ''}${c.custom ? `<button class="btn sm icon" data-act="ppCmdDel" data-label="${esc(c.label)}" title="Remove">${icon('x')}</button>` : ''}
+        ${last ? `<span class="chip ${running ? 'ok' : last.status === 'failed' ? 'bad' : ''}" data-act="ppShowLog" data-proc="${last.id}" style="cursor:pointer">${running ? '<span class="live-dot"></span>' : ''}${esc(last.status)}</span>` : ''}</div>
+      <span class="small muted mono ellipsis" title="${esc(c.cmd)}">${esc(c.cmd)}</span>
+      ${running && last.urls.length ? `<div class="chips" style="margin-top:4px">${last.urls.map(u => `<a class="chip on" href="${esc(u)}" target="_blank" rel="noopener">${icon('globe')}${esc(u.replace(/^https?:\/\//, ''))}</a>`).join('')}</div>` : ''}
+    </div>
+    ${devices}
+    ${running && c.interactive ? `<button class="btn sm" data-act="ppInput" data-proc="${last.id}" data-text="r" title="Hot reload">r</button><button class="btn sm" data-act="ppInput" data-proc="${last.id}" data-text="R" title="Hot restart">R</button>` : ''}
+    ${running ? `<button class="btn sm danger" data-act="ppStop" data-proc="${last.id}">${icon('stop')}</button>` : `<button class="btn sm primary" data-act="ppStart" data-cmd="${esc(c.id)}">${icon('play')}</button>`}
+  </div>`
+}
+
+function runTab(p) {
+  const g = p.git
+  const groups = GROUPS.map(([id, label]) => [label, p.commands.filter(c => c.group === id)]).filter(([, list]) => list.length)
+  return `
+    ${groups.length ? groups.map(([label, list]) => `<div class="pp-section"><div class="pp-title">${label}</div>${list.map(c => cmdRow(p, c)).join('')}</div>`).join('') : empty('play', 'No run commands found')}
+    <div class="pp-section"><div class="pp-title">Custom</div>
+      <form class="pp-addcmd" id="ppaddcmd">
+        <input class="input" name="label" placeholder="Name" style="width:110px">
+        <input class="input mono" name="cmd" placeholder="Command" style="flex:1">
+        <label class="small row" style="gap:4px" title="Keeps running"><input type="checkbox" name="long">server</label>
+        <button class="btn sm">${icon('plus')}</button>
+      </form>
+    </div>
+    ${g?.last ? `<div class="pp-section"><div class="pp-title">Git</div><div class="small"><b>${esc(g.last.subject)}</b> <span class="muted">· ${ago(g.last.time)}</span></div></div>` : ''}
+    <div class="pp-section row" style="gap:8px"><button class="btn sm" data-act="ppHide">${icon('eye')}Hide from canvas</button></div>`
+}
+
+async function filesTab(p, body) {
+  const map = state.ui.filesPath ||= {}
+  const rel = map[p.path] || ''
+  const open = state.ui.fileOpen?.[p.path]
+  const crumbs = ['', ...rel.split('/').filter(Boolean)]
+  const crumbHtml = `<div class="crumbs">${crumbs.map((c, i) => `<button class="crumb" data-act="ppDir" data-path="${esc(crumbs.slice(1, i + 1).join('/'))}">${i === 0 ? icon('folder') + esc(p.name) : esc(c)}</button>`).join('<span class="muted">/</span>')}${open ? `<span class="muted">/</span><b class="crumb">${esc(open.split('/').pop())}</b>` : ''}</div>`
+  if (open) return fileView(p, open, body, crumbHtml)
+  body.innerHTML = crumbHtml + loading()
+  const out = await api(`/api/fs/list?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
+  if (current !== p.path || state.ui.panelTab !== 'files') return
+  body.innerHTML = crumbHtml + (out.error ? empty('alert', out.error) : `<div class="list pp-files">${rel ? `<div class="item" data-act="ppDir" data-path="${esc(rel.split('/').slice(0, -1).join('/'))}">${icon('left')}<span class="muted">..</span></div>` : ''}${out.entries.map(e => `
+    <div class="item ${e.heavy ? 'heavy' : ''}" ${e.secret ? 'title="Protected"' : `data-act="${e.dir ? 'ppDir' : 'ppFile'}" data-path="${esc(rel ? `${rel}/${e.name}` : e.name)}"`}>
+      ${icon(e.dir ? 'folder' : e.secret ? 'alert' : 'file')}<span class="ellipsis mono" style="flex:1">${esc(e.name)}</span>
+      ${e.dir ? '' : `<span class="small muted">${bytes(e.size || 0)}</span>`}
+    </div>`).join('') || empty('folder', 'Empty folder')}</div>`)
+}
+
+async function fileView(p, rel, body, crumbHtml) {
+  body.innerHTML = crumbHtml + loading()
+  const f = await api(`/api/fs/read?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
+  if (current !== p.path || state.ui.panelTab !== 'files') return
+  const bar = `<div class="row" style="gap:8px;margin:8px 0"><button class="btn sm" data-act="ppFileClose">${icon('left')}Back</button>${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${f.content != null ? `<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}Ask AI</button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}</div>`
+  if (f.error) return (body.innerHTML = crumbHtml + bar + empty('alert', f.error))
+  if (f.image) return (body.innerHTML = crumbHtml + bar + `<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
+  if (f.binary || f.tooLarge) return (body.innerHTML = crumbHtml + bar + empty('file', f.binary ? 'Binary file' : 'File too large'))
+  body.innerHTML = crumbHtml + bar + '<textarea class="pp-editor" spellcheck="false"></textarea>'
+  const ta = $('.pp-editor', body)
+  const save = $('#ppsave', body)
+  let original = f.content
+  ta.value = f.content
+  ta.addEventListener('input', () => {
+    save.disabled = ta.value === original
+  })
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      e.preventDefault()
+      ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end')
+      save.disabled = false
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+      e.preventDefault()
+      save.click()
+    }
+  })
+  save.onclick = async () => {
+    save.disabled = true
+    const out = await run(api('/api/fs/write', { method: 'PUT', body: { project: p.path, path: rel, content: ta.value } }), 'Saved').catch(() => null)
+    if (out) original = ta.value
+    save.disabled = ta.value === original
+  }
+}
+
+async function logsTab(p, body) {
+  const procs = procsOf(p)
+  if (!procs.length) return (body.innerHTML = empty('terminal', 'Nothing has run yet'))
+  const sel = procs.find(x => x.id === state.ui.panelProc) || procs[0]
+  state.ui.panelProc = sel.id
+  const running = sel.status === 'running'
+  body.innerHTML = `<div class="chips" style="margin-bottom:8px">${procs.slice(0, 10).map(x => `<button class="chip ${x.id === sel.id ? 'on' : ''}" data-act="ppShowLog" data-proc="${x.id}">${x.status === 'running' ? '<span class="live-dot"></span>' : ''}${esc(x.label)} · ${esc(x.status)}</button>`).join('')}</div>
+    <div class="row" style="gap:6px;margin-bottom:8px">
+      <span class="small muted mono ellipsis" style="flex:1">${esc(sel.cmd)}</span>
+      ${sel.urls.map(u => `<a class="chip on" href="${esc(u)}" target="_blank" rel="noopener">${icon('globe')}${esc(u.replace(/^https?:\/\//, ''))}</a>`).join('')}
+      ${running ? `${sel.interactive ? `<button class="btn sm" data-act="ppInput" data-proc="${sel.id}" data-text="r">r</button><button class="btn sm" data-act="ppInput" data-proc="${sel.id}" data-text="R">R</button>` : ''}<button class="btn sm danger" data-act="ppStop" data-proc="${sel.id}">${icon('stop')}Stop</button>` : `<button class="btn sm" data-act="ppStart" data-cmd="${esc(sel.commandId)}">${icon('refresh')}Run again</button><button class="btn sm icon" data-act="ppProcDel" data-proc="${sel.id}" title="Clear">${icon('trash')}</button>`}
+    </div>
+    <pre class="term" id="term" data-proc="${sel.id}">…</pre>
+    ${running ? `<form class="row" id="ppstdin" style="gap:6px;margin-top:8px"><input class="input mono" placeholder="Send input" autocomplete="off"><button class="btn sm">${icon('send')}</button></form>` : ''}`
+  const out = await api(`/api/procs/${sel.id}`).catch(() => null)
+  const term = $('#term', body)
+  if (!term || !out) return
+  term.textContent = out.log.join('\n')
+  term.scrollTop = term.scrollHeight
+  $('#ppstdin', body)?.addEventListener('submit', async e => {
+    e.preventDefault()
+    const input = $('input', e.target)
+    await run(api(`/api/procs/${sel.id}/input`, { method: 'POST', body: { text: `${input.value}\n` } }))
+    input.value = ''
+  })
+}
+
+async function aiTab(p, body) {
+  const runs = allRuns().filter(r => r.project === p.path)
+  const opts = await api('/api/runs/options').catch(() => null)
+  const sessions = (await api('/api/sessions').catch(() => [])).filter(s => s.project && s.project.replace(/^\/Users\/[^/]+/, '~') === p.path).slice(0, 8)
+  if (current !== p.path || state.ui.panelTab !== 'ai') return
+  const agent = state.ui.ppAgent || 'claude'
+  const models = opts?.providers.filter(x => x.agent === agent && !x.local).flatMap(x => x.models) || []
+  body.innerHTML = `<form id="ppai" class="col" style="gap:8px">
+      <textarea class="pp-prompt" rows="5" placeholder="What should the agent do in ${esc(p.name)}?">${esc(state.ui.ppDraft?.[p.path] || '')}</textarea>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <select name="agent" style="width:auto">${['claude', 'codex'].map(a => `<option value="${a}" ${a === agent ? 'selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select>
+        <input class="input mono" name="model" list="ppmodels" placeholder="${esc(opts?.defaults[agent] || 'default model')}" style="flex:1;min-width:120px"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+        <select name="permission" style="width:auto">${(opts?.permissions[agent] || ['auto']).map(x => `<option value="${x}">${esc(PERM_LABELS[agent][x])}</option>`).join('')}</select>
+      </div>
+      <div class="row" style="gap:8px">
+        <label class="small row" style="gap:6px"><input type="checkbox" name="worktree">${icon('branch')}Worktree</label>
+        <span class="sp" style="flex:1"></span>
+        <button type="button" class="btn sm" data-act="ppMore">${icon('settings')}More</button>
+        <button class="btn sm primary">${icon('play')}Start</button>
+      </div>
+    </form>
+    <div class="pp-section"><div class="pp-title">Runs</div>${runs.length ? `<div class="list">${runs.slice(0, 12).map(r => `
+      <a class="item" href="#" data-act="runOpen" data-id="${r.id}">${dot(r.agent)}<span class="ellipsis" style="flex:1">${esc(r.title)}</span>${r.cost ? `<span class="small muted">${usd(r.cost)}</span>` : ''}<span class="chip ${ACTIVE.has(r.status) ? 'on' : r.status === 'done' ? 'ok' : r.status === 'failed' ? 'bad' : ''}">${esc(r.status)}</span></a>`).join('')}</div>` : '<div class="small muted">No runs yet</div>'}</div>
+    ${sessions.length ? `<div class="pp-section"><div class="pp-title">Sessions</div><div class="list">${sessions.map(s => `
+      <div class="item" data-act="continueSession" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(p.path)}">${dot(s.agent)}<span class="ellipsis" style="flex:1">${esc(s.title || s.firstPrompt || 'Session')}</span><span class="small muted">${ago(s.end)}</span>${icon('play', 'muted')}</div>`).join('')}</div></div>` : ''}`
+  const form = $('#ppai', body)
+  const ta = $('textarea', form)
+  ta.addEventListener('input', () => {
+    state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: ta.value }
+  })
+  ta.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') form.requestSubmit()
+  })
+  form.agent.addEventListener('change', () => {
+    state.ui.ppAgent = form.agent.value
+    aiTab(p, body)
+  })
+  form.addEventListener('submit', async e => {
+    e.preventDefault()
+    const body = { project: p.path, prompt: ta.value, worktree: form.worktree.checked, agents: [{ agent: form.agent.value, model: form.model.value.trim(), permission: form.permission.value }] }
+    const out = await run(api('/api/runs', { method: 'POST', body }), 'Agent started').catch(() => null)
+    if (!out) return
+    state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: '' }
+    ta.value = ''
+    renderBody(p)
+  })
+  ta.focus()
+}
+
+async function tasksTab(p, body) {
+  body.innerHTML = loading()
+  const [projects, tracker] = await Promise.all([api('/api/projects'), api('/api/tracker')])
+  if (current !== p.path || state.ui.panelTab !== 'tasks') return
+  const tasks = projects.find(x => x.path === p.path)?.tasks
+  const follow = tracker.followups.filter(f => f.project.replace(/^\/Users\/[^/]+/, '~') === p.path && !f.done)
+  const row = (item, toggle, play) => `<div class="check ${item.done ? 'done' : ''}" ${toggle}>${icon(item.done ? 'checkbox' : 'square')}<span style="flex:1">${esc(item.text)}</span>${item.done ? '' : `<button class="btn sm icon play" ${play} title="Run agent">${icon('play')}</button>`}</div>`
+  body.innerHTML = `
+    <div class="pp-section"><div class="pp-title">${tasks ? `${esc(tasks.file.split('/').pop())} · ${tasks.done}/${tasks.total}` : 'Tasks'}</div>
+      ${tasks?.items.length ? tasks.items.map(t => row(t, `data-act="ppTask" data-line="${t.line}" data-done="${t.done}"`, `data-act="runTask" data-project="${esc(p.path)}" data-text="${esc(t.text)}"`)).join('') : '<div class="small muted">No TASKS.md checklist</div>'}</div>
+    <div class="pp-section"><div class="pp-title">Open follow-ups</div>
+      ${follow.length ? follow.map(f => row(f, `data-act="ppFollow" data-file="${esc(f.file)}" data-line="${f.line}"`, `data-act="runFollowup" data-project="${esc(p.path)}" data-file="${esc(f.file)}" data-text="${esc(f.text)}"`)).join('') : '<div class="small muted">All caught up</div>'}</div>`
+}
+
+function renderBody(p) {
+  const body = $('#ppbody')
+  if (!body) return
+  const tab = state.ui.panelTab
+  if (tab === 'run') {
+    body.innerHTML = runTab(p)
+    bindRun(p, body)
+    if (p.commands.some(c => c.device) && !devicesCache) loadDevices(p)
+  }
+  if (tab === 'files') filesTab(p, body)
+  if (tab === 'logs') logsTab(p, body)
+  if (tab === 'ai') aiTab(p, body)
+  if (tab === 'tasks') tasksTab(p, body)
+  if (tab === 'disk') diskTab(p, body)
+}
+
+async function loadDevices(p) {
+  devicesCache = await api('/api/flutter/devices').catch(() => [])
+  state.ui.flutterDevice ||= (devicesCache.find(d => d.platform === 'darwin') || devicesCache.find(d => /web/.test(d.platform)) || devicesCache[0])?.id || null
+  if (current === p.path && state.ui.panelTab === 'run') renderBody(p)
+}
+
+function bindRun(p, body) {
+  $$('.pp-device', body).forEach(s => s.addEventListener('change', () => {
+    state.ui.flutterDevice = s.value
+  }))
+  $('#ppaddcmd', body)?.addEventListener('submit', async e => {
+    e.preventDefault()
+    const f = e.target
+    const out = await run(api('/api/workspace/command', { method: 'POST', body: { project: p.path, label: f.label.value, cmd: f.cmd.value, long: f.long.checked } }), 'Command added').catch(() => null)
+    if (out) refresh()
+  })
+}
+
+let reloadFn = null
+const refresh = () => reloadFn?.()
+
+async function diskTab(p, body) {
+  body.innerHTML = `<div class="row small muted" style="gap:8px">${loading()}</div>`
+  const d = await api(`/api/workspace/disk?project=${encodeURIComponent(p.path)}`).catch(e => ({ error: e.message }))
+  if (current !== p.path || state.ui.panelTab !== 'disk') return
+  if (d.error) return (body.innerHTML = empty('alert', d.error))
+  body.innerHTML = `
+    <div class="kpis" style="grid-template-columns:repeat(2,1fr)">
+      <div class="tile"><div class="k">${icon('folder')}Project size</div><div class="v">${bytes(d.total)}</div></div>
+      <div class="tile"><div class="k">${icon('broom')}Cleanable</div><div class="v">${bytes(d.cleanable)}</div></div>
+    </div>
+    <div class="pp-section"><div class="pp-title">Build caches and packages</div>
+      ${d.items.length ? `<div class="list" id="ppclean">${d.items.map(i => `
+        <label class="item ${i.safe ? '' : 'heavy'}" title="${i.tracked ? 'Tracked by git, kept' : !i.safe ? 'Not git ignored, check before removing' : ''}">
+          <input type="checkbox" value="${esc(i.path)}" ${i.checked ? 'checked' : ''} ${i.tracked ? 'disabled' : ''}>
+          <div class="col" style="flex:1;min-width:0"><span class="mono ellipsis">${esc(i.path)}</span><span class="small muted">${esc(i.label)}${i.kind === 'deps' ? ' · reinstall after' : ''}</span></div>
+          <span class="chip ${i.tracked ? 'bad' : ''}">${i.tracked ? 'tracked' : esc(KIND[i.kind] || i.kind)}</span>
+          <b class="small" style="min-width:64px;text-align:right">${bytes(i.size)}</b>
+        </label>`).join('')}</div>
+        <div class="row" style="margin-top:10px"><span class="small muted" id="ppcleansum"></span><span class="sp" style="flex:1"></span><button class="btn sm primary" id="ppcleanbtn">${icon('broom')}Clean</button></div>` : empty('check', 'Nothing to clean')}
+    </div>`
+  const sum = () => {
+    const picked = $$('#ppclean input:checked', body).map(i => d.items.find(x => x.path === i.value))
+    $('#ppcleansum', body).textContent = picked.length ? `${picked.length} selected · ${bytes(picked.reduce((a, i) => a + i.size, 0))}` : 'Nothing selected'
+    return picked
+  }
+  if (!d.items.length) return
+  $('#ppclean', body).addEventListener('change', sum)
+  sum()
+  $('#ppcleanbtn', body).onclick = async () => {
+    const picked = sum()
+    if (!picked.length) return
+    const deps = picked.some(i => i.kind === 'deps')
+    if (!await confirmBox('Clean project', `Delete ${picked.length} folder${picked.length > 1 ? 's' : ''} (${bytes(picked.reduce((a, i) => a + i.size, 0))})?${deps ? ' Packages need a reinstall after.' : ''} This cannot be undone.`, 'Clean')) return
+    const btn = $('#ppcleanbtn', body)
+    if (btn) btn.disabled = true
+    const out = await run(api('/api/workspace/clean', { method: 'POST', body: { project: p.path, paths: picked.map(i => i.path) } })).catch(() => null)
+    if (out) out.errors.length ? out.errors.forEach(e => toast(e, 'bad')) : toast(`Freed ${bytes(out.freed)}`)
+    diskTab(p, body)
+  }
+}
+
+async function freeSpace(el) {
+  el.innerHTML = `<div class="row small muted" style="gap:8px"><span class="spin sm"></span>Scanning caches…</div>`
+  const d = await api('/api/cleaner').catch(e => ({ error: e.message }))
+  if (!el.isConnected) return
+  if (d.error) return (el.innerHTML = empty('alert', d.error))
+  const groups = Object.groupBy(d.targets, t => t.group)
+  el.innerHTML = d.targets.length ? `${Object.entries(groups).map(([g, list]) => `
+    <div class="pp-title" style="margin-top:10px">${esc(g)}</div>
+    <div class="list">${list.map(t => `
+      <label class="item">
+        <input type="checkbox" value="${t.id}" ${t.risk === 'safe' ? 'checked' : ''}>
+        ${icon(t.icon || 'archive')}
+        <div class="col" style="flex:1;min-width:0"><span class="ellipsis">${esc(t.label)}</span>${t.note ? `<span class="small muted ellipsis">${esc(t.note)}</span>` : ''}</div>
+        <span class="chip ${RISK[t.risk][0]}">${RISK[t.risk][1]}</span>
+        <b class="small" style="min-width:64px;text-align:right">${bytes(t.size)}</b>
+      </label>`).join('')}</div>`).join('')}
+    <div class="row" style="margin-top:12px"><span class="small muted" id="fssum"></span><span class="sp" style="flex:1"></span><button class="btn sm" data-act="ppFreeScan">${icon('refresh')}</button><button class="btn sm primary" id="fsclean">${icon('broom')}Clean</button></div>` : empty('check', 'Already clean')
+  const sum = () => {
+    const picked = $$('input:checked', el).map(i => d.targets.find(t => t.id === i.value))
+    const s = $('#fssum', el)
+    if (s) s.textContent = picked.length ? `${picked.length} selected · ${bytes(picked.reduce((a, t) => a + t.size, 0))}` : 'Nothing selected'
+    return picked
+  }
+  el.addEventListener('change', sum)
+  sum()
+  const btn = $('#fsclean', el)
+  if (!btn) return
+  btn.onclick = async () => {
+    const picked = sum()
+    if (!picked.length) return
+    const risky = picked.filter(t => t.risk !== 'safe').map(t => t.label)
+    if (!await confirmBox('Free up space', `Clean ${picked.length} item${picked.length > 1 ? 's' : ''} (${bytes(picked.reduce((a, t) => a + t.size, 0))})?${risky.length ? ` ${risky.join(', ')} cannot be restored.` : ''}`, 'Clean')) return
+    el.innerHTML = `<div class="row small muted" style="gap:8px"><span class="spin sm"></span>Cleaning…</div>`
+    const out = await run(api('/api/cleaner', { method: 'POST', body: { ids: picked.map(t => t.id) } })).catch(() => null)
+    if (out) {
+      toast(`Freed ${bytes(out.freed)}`)
+      out.results.filter(r => r.note).forEach(r => toast(`${r.id}: ${r.note}`, 'bad'))
+    }
+    freeSpace(el)
+  }
+}
+
+function laptopPanel(panel) {
+  const s = getSystem()
+  const procs = allProcs().filter(x => x.status === 'running')
+  const runs = allRuns().filter(r => ACTIVE.has(r.status))
+  panel.innerHTML = `<div class="pp-head"><div class="laptop">${icon('laptop')}</div><div class="col" style="flex:1"><b style="font-size:15px">${esc(s?.name || 'My PC')}</b><span class="small muted">${esc(s?.os || '')}${s?.model ? ` · ${esc(s.model)}` : ''}</span></div><button class="btn icon" data-act="homeClose">${icon('x')}</button></div>
+    <div class="pp-body">
+      ${s ? `<div class="kpis" style="grid-template-columns:repeat(2,1fr)">
+        <div class="tile"><div class="k">${icon('gauge')}CPU</div><div class="v">${s.load == null ? '–' : `${Math.round(s.load * 100)}%`}</div><div class="s">${s.cores} cores</div></div>
+        <div class="tile"><div class="k">${icon('db')}RAM</div><div class="v">${Math.round(s.memUsed * 100)}%</div><div class="s">${bytes(s.memTotal)}</div></div>
+        ${s.disk ? `<div class="tile"><div class="k">${icon('archive')}Disk free</div><div class="v">${bytes(s.disk.free)}</div><div class="s">of ${bytes(s.disk.total)}</div></div>` : ''}
+        ${s.battery ? `<div class="tile"><div class="k">${icon('zap')}Battery</div><div class="v">${Math.round(s.battery.pct * 100)}%</div><div class="s">${s.battery.charging ? 'charging' : 'on battery'}</div></div>` : ''}
+      </div>` : ''}
+      <div class="pp-section"><div class="pp-title">Running servers</div>${procs.length ? procs.map(x => `<div class="pp-cmd running"><div class="col" style="flex:1;min-width:0"><b class="ellipsis">${esc(x.name)} · ${esc(x.label)}</b>${x.urls[0] ? `<a class="small" href="${esc(x.urls[0])}" target="_blank" rel="noopener">${esc(x.urls[0])}</a>` : ''}</div><button class="btn sm danger" data-act="ppStop" data-proc="${x.id}">${icon('stop')}</button></div>`).join('') : '<div class="small muted">None</div>'}</div>
+      <div class="pp-section"><div class="pp-title">Agents working</div>${runs.length ? `<div class="list">${runs.map(r => `<a class="item" href="#" data-act="runOpen" data-id="${r.id}">${dot(r.agent)}<span class="ellipsis" style="flex:1">${esc(r.title)}</span><span class="chip on">${esc(r.status)}</span></a>`).join('')}</div>` : '<div class="small muted">None</div>'}</div>
+      <div class="pp-section"><div class="pp-title">Free up space</div><div id="freespace"><button class="btn sm primary" data-act="ppFreeScan">${icon('broom')}Scan caches and temp files</button></div></div>
+      <div class="pp-section row" style="gap:8px"><button class="btn sm primary" data-act="runNew">${icon('play')}New run</button><button class="btn sm" data-act="homeAdd">${icon('plus')}Add project</button></div>
+    </div>`
+}
+
+export function renderPanel(panel, p, { reload, soft = false } = {}) {
+  reloadFn = reload
+  if (!p) {
+    current = null
+    return laptopPanel(panel)
+  }
+  state.ui.panelTab ||= 'run'
+  const same = current === p.path && $('#ppbody', panel)
+  current = p.path
+  if (soft && same && ['files', 'logs', 'ai'].includes(state.ui.panelTab)) return
+  panel.innerHTML = `${header(p)}<div class="pp-body" id="ppbody"></div>`
+  renderBody(p)
+}
+
+const project = () => hooks.getData()?.projects.find(x => x.path === current)
+
+on('ppFreeScan', () => {
+  const el = document.getElementById('freespace')
+  if (el) freeSpace(el)
+})
+
+on('ppTab', el => {
+  state.ui.panelTab = el.dataset.tab
+  $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t === el))
+  const p = project()
+  if (p) renderBody(p)
+})
+on('ppStart', async el => {
+  const p = project()
+  const cmd = p?.commands.find(c => c.id === el.dataset.cmd)
+  if (!cmd) return
+  const out = await run(api('/api/procs', { method: 'POST', body: { project: p.path, commandId: cmd.id, device: cmd.device ? state.ui.flutterDevice : null } }), `${cmd.label} started`).catch(() => null)
+  if (!out) return
+  state.ui.panelProc = out.id
+  if (!cmd.long) {
+    state.ui.panelTab = 'logs'
+    $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'logs'))
+  }
+  renderBody(p)
+})
+on('ppStop', el => run(api(`/api/procs/${el.dataset.proc}/stop`, { method: 'POST' }), 'Stopping'))
+on('ppInput', el => run(api(`/api/procs/${el.dataset.proc}/input`, { method: 'POST', body: { text: el.dataset.text } }), el.dataset.text === 'r' ? 'Hot reload' : 'Hot restart'))
+on('ppShowLog', el => {
+  state.ui.panelProc = el.dataset.proc
+  state.ui.panelTab = 'logs'
+  $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'logs'))
+  const p = project()
+  if (p) renderBody(p)
+})
+on('ppProcDel', async el => {
+  await run(api(`/api/procs/${el.dataset.proc}`, { method: 'DELETE' }))
+  state.ui.panelProc = null
+  const p = project()
+  if (p) renderBody(p)
+})
+on('ppDir', el => {
+  const p = project()
+  if (!p) return
+  state.ui.filesPath = { ...state.ui.filesPath, [p.path]: el.dataset.path }
+  state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
+  renderBody(p)
+})
+on('ppFile', el => {
+  const p = project()
+  if (!p) return
+  state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: el.dataset.path }
+  renderBody(p)
+})
+on('ppFileClose', async () => {
+  const p = project()
+  const dirty = $('#ppsave') && !$('#ppsave').disabled
+  if (dirty && !await confirmBox('Discard changes', 'You have unsaved changes.', 'Discard')) return
+  state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
+  renderBody(p)
+})
+on('ppAskFile', el => {
+  const p = project()
+  state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: `In ${el.dataset.path}: ` }
+  state.ui.panelTab = 'ai'
+  $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'ai'))
+  renderBody(p)
+})
+on('ppMore', () => {
+  const p = project()
+  openNewRun({ project: p.path, prompt: state.ui.ppDraft?.[p.path] || '' })
+})
+on('ppOpenApp', el => run(api('/api/workspace/open', { method: 'POST', body: { project: current, app: el.dataset.app } })))
+on('ppHide', async () => {
+  if (!await confirmBox('Hide project', 'Hide it from the canvas? You can add it back with + Project.', 'Hide')) return
+  await run(api('/api/workspace/hide', { method: 'POST', body: { path: current, hidden: true } }), 'Hidden')
+  hooks.close()
+  refresh()
+})
+on('ppCmdDel', async el => {
+  await run(api('/api/workspace/command', { method: 'DELETE', body: { project: current, label: el.dataset.label } }), 'Removed')
+  refresh()
+})
+on('ppTask', async el => {
+  await run(api('/api/projects/task', { method: 'POST', body: { project: current, line: Number(el.dataset.line), done: el.dataset.done !== 'true' } }))
+  const p = project()
+  if (p) renderBody(p)
+})
+on('ppFollow', async el => {
+  await run(api('/api/tracker/toggle', { method: 'POST', body: { file: el.dataset.file, line: Number(el.dataset.line), done: true } }))
+  const p = project()
+  if (p) renderBody(p)
+})
+
+subscribe('proc.log', ({ id, lines }) => {
+  const term = document.getElementById('term')
+  if (!term || term.dataset.proc !== id) return
+  const stick = term.scrollTop + term.clientHeight >= term.scrollHeight - 30
+  term.textContent += `\n${lines.join('\n')}`
+  if (term.textContent.length > 400000) term.textContent = term.textContent.slice(-300000)
+  if (stick) term.scrollTop = term.scrollHeight
+})
+
+subscribe('proc.update', ({ proc }) => {
+  const p = project()
+  if (!p || proc.project !== p.path) return
+  const tab = state.ui.panelTab
+  if (tab === 'run') renderBody(p)
+  if (tab === 'logs') {
+    const term = document.getElementById('term')
+    if (!term || term.dataset.proc !== proc.id || proc.status !== 'running' || !$('#ppstdin')) renderBody(p)
+  }
+})
+
+subscribe('run.update', ({ run: r }) => {
+  const p = project()
+  if (p && r.project === p.path && state.ui.panelTab === 'ai' && !document.activeElement?.closest('#ppai')) renderBody(p)
+})
+

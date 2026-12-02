@@ -1,14 +1,14 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, bytes, ago, toast, run, drawer, loading, empty, debounce } from './core.js'
 export const PAGES = [
+  { id: 'home', label: 'Home', icon: 'laptop' },
   { id: 'overview', label: 'Overview', icon: 'home' },
   { id: 'agents', label: 'Agents', icon: 'bot' },
-  { id: 'mcp', label: 'MCP', icon: 'plug' },
-  { id: 'plugins', label: 'Plugins', icon: 'puzzle' },
+  { id: 'mcp', label: 'Extensions', icon: 'puzzle' },
   { id: 'skills', label: 'Skills', icon: 'sparkles' },
   { id: 'context', label: 'Context', icon: 'book' },
   { id: 'sessions', label: 'History', icon: 'history' },
-  { id: 'tracker', label: 'Tracker', icon: 'target' },
+  { id: 'projects', label: 'Projects', icon: 'folder' },
   { id: 'usage', label: 'Usage', icon: 'chart' },
   { id: 'insights', label: 'Insights', icon: 'pulse' },
   { id: 'backups', label: 'Backups', icon: 'archive' }
@@ -39,12 +39,16 @@ export function fillDays(days, count) {
 
 export const chartWidth = () => Math.max(320, ($('#main').clientWidth || 1000) - 100)
 
-export function renderSide(active) {
+const NAV_ALIAS = { tracker: 'projects', plugins: 'mcp', 'mcp-catalog': 'mcp', 'plugin-catalog': 'mcp' }
+
+export function renderSide(page) {
+  const active = NAV_ALIAS[page] || page
+  document.title = `${PAGES.find(p => p.id === active)?.label || 'Home'} · Agent Hub`
   $('#side').innerHTML = `
     <div class="brand"><div class="logo">${icon('zap')}</div>Agent Hub</div>
-    ${PAGES.map(p => `<a class="nav ${p.id === active ? 'on' : ''}" href="#/${p.id}">${icon(p.icon)}<span>${p.label}</span></a>`).join('')}
+    ${PAGES.map(p => `<a class="nav ${p.id === active ? 'on' : ''}" href="#/${p.id}" id="nav-${p.id}">${icon(p.icon)}<span>${p.label}</span>${p.id === 'home' ? '<span class="count" id="runcount" title="Agents working"></span>' : ''}</a>`).join('')}
     <div class="grow"></div>
-    <div class="status"><span class="dot ok"></span>localhost:9999</div>`
+    <div class="status"><span class="dot live"></span><span id="livetext">${document.documentElement.dataset.live === 'on' ? 'Live' : 'Offline'}</span></div>`
 }
 
 export function top(title, { search, actions = '' } = {}) {
@@ -70,8 +74,18 @@ export function bindSearch(render) {
 
 export const match = (q, ...fields) => !q || fields.join(' ').toLowerCase().includes(q.toLowerCase())
 
-export async function openFile(path, { readonly = false, title } = {}) {
-  drawer(title || path.split('/').pop(), loading(), { sub: esc(path) })
+const PROSE = /\.(md|markdown|txt|mdx)$|\/[^./]+$/i
+
+const wrapPref = kind => {
+  try {
+    return localStorage.getItem(`hub.wrap.${kind}`)
+  } catch {
+    return null
+  }
+}
+
+export async function openFile(path, { readonly = false, title, deletable = false } = {}) {
+  drawer(title || path.split('/').pop(), loading(), { sub: esc(path), docked: true })
   let file
   try {
     file = await api(`/api/file?path=${encodeURIComponent(path)}`)
@@ -87,12 +101,15 @@ export async function openFile(path, { readonly = false, title } = {}) {
       ${isJson ? '<span class="chip" id="valid"></span>' : ''}
       ${readonly ? `<span class="chip">${icon('eye')}Read only</span>` : ''}
       <div class="sp" style="flex:1"></div>
+      <button class="btn sm" id="wrap" title="Wrap lines">${icon('wrap')}<span class="hide-sm">Wrap</span></button>
+      ${deletable ? `<button class="btn sm icon danger" data-act="memDelete" data-path="${esc(path)}" title="Delete">${icon('trash')}</button>` : ''}
       ${readonly ? '' : `<button class="btn primary sm" id="save" disabled>${icon('save')}Save</button>`}
     </div>
     <textarea id="code" spellcheck="false" ${readonly ? 'readonly' : ''}></textarea>
   </div>`
   const d = drawer(title || path.split('/').pop(), body, {
     sub: esc(file.path),
+    docked: true,
     onClose: () => {
       const dirty = !readonly && $('#code')?.value !== original
       return dirty ? window.confirm('Discard changes?') : true
@@ -100,6 +117,20 @@ export async function openFile(path, { readonly = false, title } = {}) {
   })
   const code = $('#code', d)
   const save = $('#save', d)
+  const wrapBtn = $('#wrap', d)
+  const setWrap = on => {
+    code.classList.toggle('wrap', on)
+    wrapBtn.classList.toggle('on', on)
+  }
+  const kind = PROSE.test(path) ? 'prose' : 'code'
+  setWrap(wrapPref(kind) ? wrapPref(kind) === 'on' : kind === 'prose')
+  wrapBtn.onclick = () => {
+    const on = !code.classList.contains('wrap')
+    setWrap(on)
+    try {
+      localStorage.setItem(`hub.wrap.${kind}`, on ? 'on' : 'off')
+    } catch {}
+  }
   code.value = file.content
   const check = () => {
     if (save) save.disabled = code.value === original

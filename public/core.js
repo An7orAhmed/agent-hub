@@ -35,7 +35,16 @@ export function usd(n) {
 
 export const pct = (n, digits = 0) => `${(n * 100).toFixed(digits)}%`
 
-export const bytes = n => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n > 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`
+export function bytes(n) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  let v = Number(n) || 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${i === 0 ? v : v.toFixed(v >= 100 || i === 1 ? 0 : 1)} ${units[i]}`
+}
 
 export function ago(ts) {
   if (!ts) return ''
@@ -74,13 +83,15 @@ export function closeLayer() {
   if (closeHandler && closeHandler() === false) return
   closeHandler = null
   $('#layer').innerHTML = ''
+  document.body.classList.remove('has-dock')
 }
 
-export function drawer(title, body, { sub = '', actions = '', onClose } = {}) {
+export function drawer(title, body, { sub = '', actions = '', onClose, docked = false, cls = '' } = {}) {
   closeHandler = onClose || null
+  document.body.classList.toggle('has-dock', docked)
   $('#layer').innerHTML = `
-    <div class="overlay" data-act="close"></div>
-    <aside class="drawer" role="dialog" aria-label="${esc(title)}">
+    ${docked ? '' : '<div class="overlay" data-act="close"></div>'}
+    <aside class="drawer ${docked ? 'docked' : ''} ${cls}" role="dialog" aria-label="${esc(title)}">
       <div class="drawer-head">
         <div class="col" style="flex:1"><div class="t ellipsis">${esc(title)}</div>${sub ? `<div class="small muted ellipsis">${sub}</div>` : ''}</div>
         ${actions}
@@ -93,6 +104,7 @@ export function drawer(title, body, { sub = '', actions = '', onClose } = {}) {
 
 export function modal(title, body, footer) {
   closeHandler = null
+  document.body.classList.remove('has-dock')
   $('#layer').innerHTML = `
     <div class="overlay" data-act="close"></div>
     <div class="modal" role="dialog" aria-label="${esc(title)}">

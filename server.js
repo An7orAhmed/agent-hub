@@ -8,7 +8,8 @@ import { listMcp, addMcp, removeMcp, copyMcp, toggleMcp } from './lib/mcp.js'
 import { listSkills, createSkill, copySkill, deleteSkill } from './lib/skills.js'
 import { listPlugins, togglePlugin } from './lib/plugins.js'
 import { listSessions, usage, transcript, prompts, ensureScan } from './lib/sessions.js'
-import { listContext } from './lib/context.js'
+import { listContext, deleteMemory } from './lib/context.js'
+import { POPULAR, searchRegistry, availablePlugins, installPlugin, uninstallPlugin, addMarketplace, updateMarketplaces } from './lib/catalog.js'
 import { saversStatus, setCavemanMode } from './lib/savers.js'
 import { insights, budgets, live } from './lib/insights.js'
 import { logs, projects, toggleFollowup, toggleTask } from './lib/tracker.js'
@@ -16,6 +17,16 @@ import { getSettings, setSettings } from './lib/settings.js'
 import { getPrices, setPrices } from './lib/pricing.js'
 import { PACKAGES, detect, agentStatus, install, uninstall, resetConfig, clearConfig, removeLeftovers, getJob, listJobs } from './lib/manager.js'
 import { listTrash, restoreTrash, purgeTrash } from './lib/trash.js'
+import { saveProvider, deleteProvider } from './lib/providers.js'
+import { createRun, reply, stopRun, deleteRun, listRuns, getRun, runOptions, initRuns } from './lib/runs.js'
+import { handleUpgrade, broadcast, clientCount } from './lib/ws.js'
+import { workspace, suggest, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
+import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll, cleanupOrphans } from './lib/procs.js'
+import { listDir, readFile, rawFile, writeFile } from './lib/fsbrowse.js'
+import { scanProject, cleanProject } from './lib/projclean.js'
+import { scanCleaner, runCleaner } from './lib/cleaner.js'
+import { pickFolder } from './lib/platform.js'
+import { startWatchers } from './lib/watch.js'
 
 const PORT = Number(process.env.PORT || 9999)
 const HOST = '127.0.0.1'
@@ -56,6 +67,13 @@ route('POST', '/api/skills/copy', ({ body }) => copySkill(body.dir, body.targets
 route('DELETE', '/api/skills', ({ body }) => deleteSkill(body.dir))
 
 route('GET', '/api/context', () => listContext())
+route('DELETE', '/api/memory', ({ body }) => deleteMemory(body.path))
+route('GET', '/api/catalog/mcp', async ({ query }) => query.get('q') || query.get('cursor') ? searchRegistry(query.get('q') || '', query.get('cursor') || '') : { popular: POPULAR, ...(await searchRegistry('').catch(e => ({ servers: [], error: e.message }))) })
+route('GET', '/api/catalog/plugins', () => availablePlugins())
+route('POST', '/api/catalog/plugins/install', ({ body }) => installPlugin(body.id))
+route('POST', '/api/catalog/plugins/uninstall', ({ body }) => uninstallPlugin(body.id))
+route('POST', '/api/catalog/marketplaces', ({ body }) => addMarketplace(body.source))
+route('POST', '/api/catalog/marketplaces/update', () => updateMarketplaces())
 route('GET', '/api/sessions', () => listSessions())
 route('GET', '/api/sessions/:agent/transcript', ({ params, query }) => transcript(params.agent, query.get('id') || ''))
 route('GET', '/api/prompts', () => prompts())
@@ -88,6 +106,41 @@ route('POST', '/api/manage/:id/clear', ({ params }) => clearConfig(params.id))
 route('POST', '/api/manage/:id/leftovers', ({ params, body }) => removeLeftovers(params.id, body.paths))
 route('GET', '/api/jobs', () => listJobs())
 route('GET', '/api/jobs/:id', ({ params }) => getJob(params.id))
+
+route('GET', '/api/runs', () => listRuns())
+route('GET', '/api/runs/options', () => runOptions())
+route('POST', '/api/runs', async ({ body }) => Promise.all((Array.isArray(body.agents) ? body.agents : [body]).slice(0, 8).map(a => createRun({ ...body, ...a }))))
+route('GET', '/api/runs/:id', ({ params }) => getRun(params.id))
+route('POST', '/api/runs/:id/reply', ({ params, body }) => reply(params.id, body.text))
+route('POST', '/api/runs/:id/stop', ({ params }) => stopRun(params.id))
+route('DELETE', '/api/runs/:id', ({ params }) => deleteRun(params.id))
+route('POST', '/api/providers', ({ body }) => saveProvider(body))
+route('DELETE', '/api/providers', ({ body }) => deleteProvider(body.id))
+
+route('GET', '/api/workspace', async () => ({ ...(await workspace()), system: await system(), procs: listProcs() }))
+route('GET', '/api/system', () => system())
+route('GET', '/api/workspace/suggest', () => suggest())
+route('GET', '/api/workspace/disk', ({ query }) => scanProject(query.get('project')))
+route('POST', '/api/workspace/clean', ({ body }) => cleanProject(body.project, body.paths))
+route('POST', '/api/pick-folder', () => pickFolder())
+route('GET', '/api/cleaner', () => scanCleaner())
+route('POST', '/api/cleaner', ({ body }) => runCleaner(body.ids))
+route('POST', '/api/workspace/pin', ({ body }) => pinProject(body.path))
+route('POST', '/api/workspace/hide', ({ body }) => hideProject(body.path, body.hidden !== false))
+route('POST', '/api/workspace/command', ({ body }) => saveCustomCommand(body.project, body))
+route('DELETE', '/api/workspace/command', ({ body }) => deleteCustomCommand(body.project, body.label))
+route('POST', '/api/workspace/open', ({ body }) => openProject(body.project, body.app))
+route('GET', '/api/flutter/devices', () => devices())
+route('GET', '/api/procs', () => listProcs())
+route('POST', '/api/procs', ({ body }) => startProc(body))
+route('GET', '/api/procs/:id', ({ params }) => getProc(params.id))
+route('POST', '/api/procs/:id/stop', ({ params }) => stopProc(params.id))
+route('POST', '/api/procs/:id/input', ({ params, body }) => inputProc(params.id, body.text))
+route('DELETE', '/api/procs/:id', ({ params }) => removeProc(params.id))
+route('GET', '/api/fs/list', ({ query }) => listDir(query.get('project'), query.get('path')))
+route('GET', '/api/fs/read', ({ query }) => readFile(query.get('project'), query.get('path')))
+route('GET', '/api/fs/raw', async ({ query }) => ({ __raw: await rawFile(query.get('project'), query.get('path')) }))
+route('PUT', '/api/fs/write', ({ body }) => writeFile(body.project, body.path, body.content))
 
 route('GET', '/api/trash', () => listTrash())
 route('POST', '/api/trash/restore', ({ body }) => restoreTrash(body.id))
@@ -132,7 +185,7 @@ function send(res, status, data, type = 'application/json') {
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+    'content-security-policy': `default-src 'self'; connect-src 'self' ws://localhost:${PORT} ws://127.0.0.1:${PORT}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`
   })
   res.end(type === 'application/json' ? JSON.stringify(data) : data)
 }
@@ -160,7 +213,9 @@ const server = http.createServer(async (req, res) => {
       const params = r.method === req.method && match(r.pattern, url.pathname)
       if (!params) continue
       const body = req.method === 'GET' ? {} : await readBody(req)
-      return send(res, 200, await r.handler({ params, query: url.searchParams, body }))
+      const out = await r.handler({ params, query: url.searchParams, body })
+      if (out?.__raw) return send(res, 200, out.__raw.data, out.__raw.type)
+      return send(res, 200, out)
     }
     throw httpError(404, 'Not found')
   } catch (e) {
@@ -169,7 +224,25 @@ const server = http.createServer(async (req, res) => {
   }
 })
 
+server.on('upgrade', (req, socket) => {
+  if (new URL(req.url, 'http://x').pathname !== '/ws') return socket.destroy()
+  handleUpgrade(req, socket, { allowed: ALLOWED_HOSTS, onConnect: send => send({ type: 'hello', runs: listRuns(), procs: listProcs() }) })
+})
+
+await initRuns()
+await cleanupOrphans()
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    stopAll()
+    setTimeout(() => process.exit(0), 300)
+  })
+}
+setInterval(async () => {
+  if (clientCount()) broadcast({ type: 'system', system: await system().catch(() => null) })
+}, 10000).unref()
 server.listen(PORT, HOST, () => {
   console.log(`Agent Hub on http://localhost:${PORT}`)
   ensureScan().catch(e => console.error(e))
+  knownProjects().catch(() => {})
+  startWatchers()
 })

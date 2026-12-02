@@ -21,7 +21,50 @@
 - [x] Trash with restore and empty
 - [x] Browser check of all pages, fake home test of manage actions
 
+## Phase 2: web runs
+- [x] WebSocket server and client with reconnect
+- [x] Providers and models per agent, keys stored safely
+- [x] Run manager: spawn, parse stream, queue, stop, resume, persist, interrupted on restart
+- [x] Runs page with live stream, reply, stop, split view
+- [x] New run modal with multi agent rows
+- [x] Start runs from tasks, follow-ups, projects, sessions
+- [x] Live refresh from file watchers
+- [x] Browser check with a real cheap run
+
+## Phase 3: Home canvas
+- [x] Project detection and commands per type
+- [x] Process manager with live logs, stop, input, orphan cleanup
+- [x] Project file browser and editor
+- [x] System stats for the laptop node
+- [x] Canvas engine: pan, zoom, pinch, drag, fit
+- [x] Home page nodes, edges, satellites, search
+- [x] Project panel: Run, Files, Logs, AI, Tasks
+- [x] Browser check and real dev server run
+
+## Phase 4: polish
+- [x] Mouse wheel zoom on Home
+- [x] Merge MCP and Plugins into Extensions with catalogs and one click install
+- [x] Docked side editor with text wrap
+- [x] Delete memory with confirmation
+- [x] Remove Runs page, runs open in a docked panel
+- [x] Rename Tracker to Projects, fix tab icon and label alignment, page title and favicon
+
+## Phase 5: disk and portability
+- [x] Find tasks and plan in root, docs/, doc/, .github (TASKS, TODO, checklist, PLAN, ROADMAP, any case)
+- [x] Package manager detection: lockfiles up to the repo root, packageManager field, pnpm workspace, deno; Python uv, poetry, pdm, pipenv, pixi, venv; Flutter fvm
+- [x] Project size and build cache cleaner (git tracked never removed, ambiguous folders only when git ignored)
+- [x] My PC free up space: temp, trash, app caches, npm, pnpm, yarn, bun, pip, uv, poetry, pub, Gradle, Android, Xcode, CocoaPods, Cargo, Go, Homebrew, VS Code, Docker, Agent Hub trash (macOS, Linux, Windows paths)
+- [x] Native folder picker for Add project (macOS osascript, Linux zenity or kdialog, Windows FolderBrowserDialog)
+- [x] Portable shell, kill tree, open with, disk, memory, battery (lib/platform.js)
+
 ## Ideas
+- Linux systemd and Windows service install scripts (service/ is launchd only)
+- Git actions in the panel (pull, commit, diff view)
+- Port conflict warning before starting a dev server
+- Syntax highlighting in the file editor
+- Answer permission prompts from the web (claude --permission-prompts host)
+- Show Codex worktree path and offer merge or cleanup when a worktree run ends
+- Custom provider test button
 - Prices for GPT and other non Claude models (set in Usage → Prices)
 - Budget alerts as macOS notifications
 - Installers for Factory Droid, Trae, Vibe, Oh My Pi, Hermes

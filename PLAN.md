@@ -31,7 +31,7 @@ Runs at `http://localhost:9999` as a launchd user service.
 | `service/` | launchd install and uninstall scripts |
 
 ## Pages
-Overview, Agents (with Manage tab), MCP, Plugins, Skills, Context, History, Tracker, Usage, Insights, Backups (with Trash)
+Home (canvas), Overview, Agents (Manage tab), Extensions (MCP servers, Plugins, Browse MCP, Browse plugins), Skills, Context, History, Projects, Usage, Insights, Backups (with Trash). Runs open in a docked side panel, no Runs page
 
 ## Rules
 - Binds to 127.0.0.1 only, checks Host and Origin headers
@@ -39,3 +39,37 @@ Overview, Agents (with Manage tab), MCP, Plugins, Skills, Context, History, Trac
 - Every write makes a backup first
 - Removals go to the restorable trash, never straight to delete
 - Never touch `~/.agents`, `~/.agent-hub` or other shared roots from the manager
+
+## Phase 2: run agents from the web
+Start, watch and continue Claude Code and Codex runs from the browser, several at once.
+
+- `lib/ws.js`: small WebSocket server (no packages), Host and Origin checked, heartbeat
+- `lib/runs.js`: run queue with max parallel, spawns `claude -p --output-format stream-json` or `codex exec --json`, normalizes events, resumes by session id for replies, stop kills the process group. Runs saved in `~/.agent-hub/runs/<id>.json` plus `<id>.jsonl` events
+- `lib/providers.js`: providers per agent (Anthropic login, OpenAI login, Ollama, LM Studio, custom base URL). Keys in `~/.agent-hub/credentials.json` (600, never sent to the UI)
+- `lib/watch.js`: fs.watch on session and log folders, pushes `changed` events so pages refresh live
+- `public/live.js`: WebSocket client with reconnect and topic subscribe
+- `public/runs.js`: Runs page (list, live stream, reply, stop, split view), New run modal (project, agents rows with provider, model, permission, worktree, resume)
+- Entry points: Tracker task and follow-up play buttons, project drawer, History session Continue
+- Permission modes: Claude auto, acceptEdits, plan, bypassPermissions. Codex auto review, read-only, workspace-write, full access
+- Worktree option uses each CLI's own `--worktree` so parallel runs on one repo stay apart
+
+## Phase 3: Home canvas
+Home is a pan and zoom mindmap: the laptop in the center, projects around it, running servers and agent runs as small satellites.
+
+- `lib/workspace.js`: project list (tracker projects plus pinned, minus hidden), type detection (Next, React, Vite, Expo, Flutter, Python, Django, FastAPI, Streamlit, Flask, Go, Rust, Docker Compose, Make, Node), commands per type, custom commands, git status, system stats, open in Finder, VS Code, Terminal
+- `lib/procs.js`: dev process manager. Runs commands in a login shell, own process group, live log over WebSocket, URL detection, stdin input (Flutter hot reload), stop escalation, orphan cleanup on restart, kill all on service stop
+- `lib/fsbrowse.js`: browse, read, edit, raw image files inside known projects only, secret files blocked, realpath checked
+- `public/canvas.js`: pan, zoom, pinch, node drag, fit
+- `public/home.js`: nodes, edges, satellites, search, layout saved per browser
+- `public/projectpanel.js`: side panel tabs: Run, Files, Logs, AI, Tasks
+
+## Phase 4: polish
+- `lib/catalog.js`: popular MCP servers, live MCP Registry search (registry.modelcontextprotocol.io), plugin marketplaces with install and uninstall through `claude plugin`
+- `public/extensions.js`: merged Extensions page with tabs, catalog install modal with env and header fields
+- Docked side editor with wrap toggle (prose wraps by default), memory delete to trash plus MEMORY.md line removal
+- Wheel zooms the Home canvas, page titles per page, favicon
+
+## Phase 5: disk and portability
+- `lib/platform.js`: shell per OS, kill process tree, open with app, sizes (du or walk), statfs disk, folder picker
+- `lib/projclean.js`: per project caches (Node, Next, Vite, Python, Flutter, iOS, Android, Rust, .NET), git safety checks
+- `lib/cleaner.js`: machine wide cleanup targets per OS, official clean commands when installed, otherwise delete contents inside home or temp only

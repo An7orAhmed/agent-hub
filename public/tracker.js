@@ -3,11 +3,12 @@ import { $, esc, api, fmt, usd, ago, shortPath, run, drawer, loading, empty } fr
 import { meter } from './charts.js'
 import { on, agentId, dot, top, pages, bindSearch, match, state, nav } from './shared.js'
 
-const TABS = [['projects', 'Projects', 'folder'], ['followups', 'Follow-ups', 'checkbox'], ['logs', 'Logs', 'book']]
+const TABS = [['projects', 'Overview', 'grid'], ['followups', 'Follow-ups', 'checkbox'], ['logs', 'Logs', 'book']]
 const sameProject = (a, b) => shortPath(a) === shortPath(b)
+const rel = (file, root) => file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file.split('/').pop()
 
-function check(item, attrs) {
-  return `<div class="check ${item.done ? 'done' : ''}" ${attrs}>${icon(item.done ? 'checkbox' : 'square')}<span>${esc(item.text)}</span></div>`
+function check(item, attrs, play = '') {
+  return `<div class="check ${item.done ? 'done' : ''}" ${attrs}>${icon(item.done ? 'checkbox' : 'square')}<span style="flex:1">${esc(item.text)}</span>${!item.done && play ? `<button class="btn sm icon play" ${play} title="Run agent">${icon('play')}</button>` : ''}</div>`
 }
 
 function projectCard(p) {
@@ -29,10 +30,10 @@ function projectCard(p) {
   </div>`
 }
 
-pages.tracker = async main => {
+pages.tracker = pages.projects = async main => {
   const tab = state.ui.trackTab || 'projects'
-  const tabs = `<div class="tabs" style="margin-bottom:14px">${TABS.map(([id, label, ic]) => `<button class="tab ${tab === id ? 'on' : ''}" data-act="trackTab" data-tab="${id}">${icon(ic)} ${label}</button>`).join('')}</div>`
-  main.innerHTML = top('Tracker', { search: 'Search' }) + tabs + loading()
+  const tabs = `<div class="tabs" style="margin-bottom:14px">${TABS.map(([id, label, ic]) => `<button class="tab ${tab === id ? 'on' : ''}" data-act="trackTab" data-tab="${id}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
+  main.innerHTML = top('Projects', { search: 'Search' }) + tabs + loading()
   const [projects, tracker] = await Promise.all([api('/api/projects'), api('/api/tracker')])
   state.projects = projects
   const openCount = tracker.followups.filter(f => !f.done).length
@@ -59,7 +60,7 @@ pages.tracker = async main => {
       el.innerHTML = `<div class="filters">${['open', 'done', 'all'].map(x => `<button class="chip ${x === f ? 'on' : ''}" data-act="fuFilter" data-f="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}<span class="small muted">${list.length}</span></div>` +
         (Object.keys(groups).length ? Object.entries(groups).map(([file, items]) => `<div class="card" style="margin-bottom:12px">
           <h3>${dot(agentId(items[0].tool))}<span class="ellipsis">${esc(items[0].title)}</span><span class="sp"></span><span class="small muted hide-sm">${esc(shortPath(items[0].project))}</span><button class="btn sm icon" data-act="open" data-path="${esc(file)}" title="Open log">${icon('file')}</button></h3>
-          ${items.map(x => check(x, `data-act="fuToggle" data-file="${esc(x.file)}" data-line="${x.line}" data-done="${x.done}"`)).join('')}
+          ${items.map(x => check(x, `data-act="fuToggle" data-file="${esc(x.file)}" data-line="${x.line}" data-done="${x.done}"`, `data-act="runFollowup" data-project="${esc(shortPath(x.project))}" data-file="${esc(x.file)}" data-text="${esc(x.text)}"`)).join('')}
         </div>`).join('') : empty('checkbox', f === 'open' ? 'All caught up' : 'Nothing here'))
       return
     }
@@ -70,9 +71,10 @@ pages.tracker = async main => {
         <div class="col" style="flex:1"><b class="ellipsis">${esc(l.title)}</b><span class="small muted ellipsis">${esc(shortPath(l.project))} · ${ago(l.time)}${l.next ? ` · next: ${esc(l.next)}` : ''}</span></div>
         ${l.open ? `<span class="chip on">${icon('target')}${l.open}</span>` : ''}
         <span class="chip status-chip ${esc(l.status)}">${esc(l.status)}</span>
+        <button class="btn sm icon play" data-act="runLog" data-project="${esc(shortPath(l.project))}" data-file="${esc(l.file)}" data-title="${esc(l.title)}" title="Continue">${icon('play')}</button>
       </div>`).join('')}</div>` : empty('book', 'No logs')
   }
-  main.innerHTML = top('Tracker', { search: 'Search' }) + tabs + summary + '<div id="track"></div>'
+  main.innerHTML = top('Projects', { search: 'Search' }) + tabs + summary + '<div id="track"></div>'
   render()
   bindSearch(render)
   on('fuFilter', el => {
@@ -111,15 +113,16 @@ async function showProject(path) {
       <div class="tile"><div class="k">${icon('clock')}Active</div><div class="v" style="font-size:16px">${ago(p.last)}</div></div>
     </div>
     <div class="chips" style="margin-bottom:16px">
+      ${p.exists !== false ? `<button class="btn sm primary" data-act="runProject" data-project="${esc(p.path)}">${icon('play')}Run agent</button>` : ''}
       ${p.branch ? `<span class="chip">${icon('branch')}${esc(p.branch)}</span>` : ''}
-      ${tasks ? `<button class="chip" data-act="open" data-path="${esc(tasks.file)}">${icon('file')}${esc(tasks.file.split('/').pop())}</button>` : ''}
-      ${p.plan ? `<button class="chip" data-act="open" data-path="${esc(p.path)}/PLAN.md">${icon('file')}PLAN.md</button>` : ''}
+      ${tasks ? `<button class="chip" data-act="open" data-path="${esc(tasks.file)}">${icon('file')}${esc(rel(tasks.file, p.path))}</button>` : ''}
+      ${p.plan ? `<button class="chip" data-act="open" data-path="${esc(p.plan)}">${icon('file')}${esc(rel(p.plan, p.path))}</button>` : ''}
     </div>
     ${tasks?.items.length ? `<div class="section-title">${icon('checkbox')}Tasks<span class="chip">${tasks.done}/${tasks.total}</span></div>
-      <div class="card" style="margin-bottom:16px">${meter(tasks.done / tasks.total, { progress: true })}<div style="margin-top:8px">${tasks.items.map(t => check(t, `data-act="taskToggle" data-project="${esc(p.path)}" data-line="${t.line}" data-done="${t.done}"`)).join('')}</div></div>` : ''}
-    ${follow.length ? `<div class="section-title">${icon('target')}Open follow-ups</div><div class="card" style="margin-bottom:16px">${follow.map(x => check(x, `data-act="fuToggle" data-file="${esc(x.file)}" data-line="${x.line}" data-done="false"`)).join('')}</div>` : ''}
+      <div class="card" style="margin-bottom:16px">${meter(tasks.done / tasks.total, { progress: true })}<div style="margin-top:8px">${tasks.items.map(t => check(t, `data-act="taskToggle" data-project="${esc(p.path)}" data-line="${t.line}" data-done="${t.done}"`, `data-act="runTask" data-project="${esc(p.path)}" data-text="${esc(t.text)}"`)).join('')}</div></div>` : ''}
+    ${follow.length ? `<div class="section-title">${icon('target')}Open follow-ups</div><div class="card" style="margin-bottom:16px">${follow.map(x => check(x, `data-act="fuToggle" data-file="${esc(x.file)}" data-line="${x.line}" data-done="false"`, `data-act="runFollowup" data-project="${esc(p.path)}" data-file="${esc(x.file)}" data-text="${esc(x.text)}"`)).join('')}</div>` : ''}
     ${logs.length ? `<div class="section-title">${icon('book')}Logs</div><div class="card list" style="margin-bottom:16px">${logs.map(l => `<div class="item" data-act="open" data-path="${esc(l.file)}" data-title="${esc(l.title)}">${dot(agentId(l.tool))}<span class="ellipsis" style="flex:1">${esc(l.title)}</span><span class="chip status-chip ${esc(l.status)}">${esc(l.status)}</span></div>`).join('')}</div>` : ''}
-    ${own.length ? `<div class="section-title">${icon('history')}Sessions</div><div class="card list">${own.slice(0, 60).map(s => `<div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-title="${esc(s.title || s.firstPrompt || 'Session')}">${dot(s.agent)}<span class="ellipsis" style="flex:1">${esc(s.title || s.firstPrompt || 'Untitled')}</span><span class="chip">${usd(s.cost)}</span><span class="small muted">${ago(s.end)}</span></div>`).join('')}</div>` : ''}`
+    ${own.length ? `<div class="section-title">${icon('history')}Sessions</div><div class="card list">${own.slice(0, 60).map(s => `<div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(p.path)}" data-title="${esc(s.title || s.firstPrompt || 'Session')}">${dot(s.agent)}<span class="ellipsis" style="flex:1">${esc(s.title || s.firstPrompt || 'Untitled')}</span><span class="chip">${usd(s.cost)}</span><span class="small muted">${ago(s.end)}</span></div>`).join('')}</div>` : ''}`
   $('.drawer-body').innerHTML = body
 }
 

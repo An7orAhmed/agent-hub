@@ -67,7 +67,7 @@ pages.insights = async main => {
     <div class="grid g2 section">
       <div class="card"><h3>${icon('folder')}Cost by project</h3>${hbars(usage.projects.filter(p => p.cost), { label: p => p.project.split('/').slice(-2).join('/'), title: p => p.project, value: p => p.cost, format: usd }) || empty('folder', 'No priced usage')}</div>
       <div class="card"><h3>${icon('coins')}Costliest sessions</h3><div class="list">${ins.topSessions.map(s => `
-        <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-title="${esc(s.title)}">
+        <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(s.project)}" data-title="${esc(s.title)}">
           ${dot(s.agent)}<div class="col" style="flex:1"><span class="ellipsis">${esc(s.title)}</span><span class="small muted ellipsis">${esc(s.project)} · ${ago(s.end)}</span></div>
           <span class="chip">${usd(s.cost)}</span>
         </div>`).join('') || empty('coins', 'No sessions')}</div></div>
@@ -137,7 +137,7 @@ export function startLivePoll(render) {
 export function liveCard(list) {
   if (!list.length) return `<div class="card row" id="live"><span class="dot"></span><span class="small muted">No active sessions</span></div>`
   return `<div class="card" id="live"><h3><span class="live-dot"></span>Live now<span class="chip">${list.length}</span></h3><div class="list">${list.map(s => `
-    <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-title="${esc(s.title)}">
+    <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(s.project)}" data-title="${esc(s.title)}">
       ${dot(s.agent)}<div class="col" style="flex:1"><span class="ellipsis">${esc(s.title)}</span><span class="small muted ellipsis">${esc(s.project)} · ${ago(s.end)} · ${s.prompts} prompts</span></div>
       <span class="chip">${icon('coins')}${fmt(s.tokens)}</span><span class="chip">${usd(s.cost)}</span>
     </div>`).join('')}</div></div>`
