@@ -5,7 +5,7 @@ export function legend(series) {
   return `<div class="legend">${series.map(s => `<span><i style="background:var(${s.color})"></i>${esc(s.label)}</span>`).join('')}</div>`
 }
 
-export function stackedBars(rows, series, { height = 220, label = r => r.date, width = 1000 } = {}) {
+export function stackedBars(rows, series, { height = 220, label = r => r.date, width = 1000, format = fmt } = {}) {
   if (!rows.length) return ''
   const id = `c${Math.random().toString(36).slice(2, 8)}`
   const pad = { l: 44, r: 6, t: 8, b: 24 }
@@ -38,7 +38,7 @@ export function stackedBars(rows, series, { height = 220, label = r => r.date, w
     })
     marks += `<rect class="hit" data-i="${i}" x="${pad.l + i * step}" y="${pad.t}" width="${step}" height="${plotH}"/>`
   })
-  const grid = ticks.map(t => `<line class="grid-line" x1="${pad.l}" x2="${width - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`).join('')
+  const grid = ticks.map(t => `<line class="grid-line" x1="${pad.l}" x2="${width - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end">${format(t)}</text>`).join('')
   const xLabels = rows.map((r, i) => i % labelEvery === 0 ? `<text class="axis" x="${pad.l + i * step + step / 2}" y="${height - 6}" text-anchor="middle">${esc(label(r))}</text>` : '').join('')
   queueMicrotask(() => {
     const el = document.getElementById(id)
@@ -47,8 +47,8 @@ export function stackedBars(rows, series, { height = 220, label = r => r.date, w
       const i = e.target.dataset?.i
       if (i == null) return tip(null)
       const r = rows[i]
-      const lines = series.map(s => `<div class="r"><span><i style="background:var(${s.color})"></i> ${esc(s.label)}</span><b>${fmt(r[s.key] || 0)}</b></div>`).join('')
-      tip(`<div style="margin-bottom:4px;font-weight:600">${esc(r.date)}</div>${lines}${series.length > 1 ? `<div class="r muted"><span>Total</span><b>${fmt(totals[i])}</b></div>` : ''}`, e)
+      const lines = series.map(s => `<div class="r"><span><i style="background:var(${s.color})"></i> ${esc(s.label)}</span><b>${format(r[s.key] || 0)}</b></div>`).join('')
+      tip(`<div style="margin-bottom:4px;font-weight:600">${esc(r.date)}</div>${lines}${series.length > 1 ? `<div class="r muted"><span>Total</span><b>${format(totals[i])}</b></div>` : ''}`, e)
     })
     el.addEventListener('mouseleave', () => tip(null))
   })
@@ -62,7 +62,7 @@ function niceTicks(max) {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step)
 }
 
-export function hbars(rows, { label, value, title = r => label(r), limit = 8 } = {}) {
+export function hbars(rows, { label, value, title = r => label(r), limit = 8, format = fmt } = {}) {
   const top = rows.slice(0, limit)
   const rest = rows.slice(limit)
   if (rest.length) top.push({ __other: true, n: rest.length, v: rest.reduce((s, r) => s + value(r), 0) })
@@ -70,6 +70,22 @@ export function hbars(rows, { label, value, title = r => label(r), limit = 8 } =
   return top.map(r => {
     const v = r.__other ? r.v : value(r)
     const name = r.__other ? `Other (${r.n})` : label(r)
-    return `<div class="hbar"><span class="ellipsis" title="${esc(r.__other ? name : title(r))}">${esc(name)}</span><div class="track"><div class="fill" style="width:${(v / max) * 100}%"></div></div><span class="val">${fmt(v)}</span></div>`
+    return `<div class="hbar"><span class="ellipsis" title="${esc(r.__other ? name : title(r))}">${esc(name)}</span><div class="track"><div class="fill" style="width:${(v / max) * 100}%"></div></div><span class="val">${format(v)}</span></div>`
   }).join('')
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export function heatmap(heat) {
+  const max = Math.max(1, ...heat.flat())
+  const order = [1, 2, 3, 4, 5, 6, 0]
+  const cells = order.map(d => `<div class="hm-label">${DAYS[d]}</div>${heat[d].map((v, h) => `<div class="hm-cell" style="--a:${v ? 0.15 + 0.85 * (v / max) : 0}" title="${DAYS[d]} ${String(h).padStart(2, '0')}:00 · ${fmt(v)} turns"></div>`).join('')}`).join('')
+  const hours = `<div></div>${Array.from({ length: 24 }, (_, h) => `<div class="hm-hour">${h % 3 === 0 ? h : ''}</div>`).join('')}`
+  return `<div class="heatmap">${cells}${hours}</div>`
+}
+
+export function meter(value, { warn = 0.8, progress = false } = {}) {
+  const v = Math.max(0, value || 0)
+  const cls = progress ? '' : v >= 1 ? 'bad' : v >= warn ? 'warn' : ''
+  return `<div class="meter ${cls}"><div style="width:${Math.min(100, v * 100)}%"></div></div>`
 }

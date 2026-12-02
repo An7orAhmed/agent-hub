@@ -10,6 +10,12 @@ import { listPlugins, togglePlugin } from './lib/plugins.js'
 import { listSessions, usage, transcript, prompts, ensureScan } from './lib/sessions.js'
 import { listContext } from './lib/context.js'
 import { saversStatus, setCavemanMode } from './lib/savers.js'
+import { insights, budgets, live } from './lib/insights.js'
+import { logs, projects, toggleFollowup, toggleTask } from './lib/tracker.js'
+import { getSettings, setSettings } from './lib/settings.js'
+import { getPrices, setPrices } from './lib/pricing.js'
+import { PACKAGES, detect, agentStatus, install, uninstall, resetConfig, clearConfig, removeLeftovers, getJob, listJobs } from './lib/manager.js'
+import { listTrash, restoreTrash, purgeTrash } from './lib/trash.js'
 
 const PORT = Number(process.env.PORT || 9999)
 const HOST = '127.0.0.1'
@@ -22,7 +28,11 @@ setAllowedRoots(allowedRoots())
 const routes = []
 const route = (method, pattern, handler) => routes.push({ method, pattern, handler })
 
-route('GET', '/api/agents', () => summary())
+route('GET', '/api/agents', async () => Promise.all(summary().map(async a => {
+  if (!PACKAGES[a.id]) return a
+  const { installs } = await detect(a.id)
+  return { ...a, installed: installs.length > 0, leftover: !installs.length && a.installed }
+})))
 route('GET', '/api/agents/:id/files', ({ params }) => {
   const a = agent(params.id)
   if (!a) throw httpError(404, 'Unknown agent')
@@ -56,6 +66,32 @@ route('POST', '/api/rescan', async () => {
 })
 route('GET', '/api/savers', () => saversStatus())
 route('POST', '/api/caveman/mode', ({ body }) => setCavemanMode(body.mode))
+
+route('GET', '/api/insights', () => insights())
+route('GET', '/api/budgets', () => budgets())
+route('GET', '/api/live', () => live())
+route('GET', '/api/tracker', () => logs())
+route('POST', '/api/tracker/toggle', ({ body }) => toggleFollowup(body.file, body.line, body.done))
+route('GET', '/api/projects', () => projects())
+route('POST', '/api/projects/task', ({ body }) => toggleTask(body.project, body.line, body.done))
+route('GET', '/api/settings', () => getSettings())
+route('PUT', '/api/settings', ({ body }) => setSettings(body))
+route('GET', '/api/prices', () => getPrices())
+route('PUT', '/api/prices', ({ body }) => setPrices(body.custom))
+
+route('GET', '/api/manage', async () => Object.fromEntries(await Promise.all(Object.keys(PACKAGES).map(async id => [id, await detect(id)]))))
+route('GET', '/api/manage/:id', ({ params }) => agentStatus(params.id))
+route('POST', '/api/manage/:id/install', ({ params }) => install(params.id))
+route('POST', '/api/manage/:id/uninstall', ({ params, body }) => uninstall(params.id, body.method))
+route('POST', '/api/manage/:id/reset', ({ params }) => resetConfig(params.id))
+route('POST', '/api/manage/:id/clear', ({ params }) => clearConfig(params.id))
+route('POST', '/api/manage/:id/leftovers', ({ params, body }) => removeLeftovers(params.id, body.paths))
+route('GET', '/api/jobs', () => listJobs())
+route('GET', '/api/jobs/:id', ({ params }) => getJob(params.id))
+
+route('GET', '/api/trash', () => listTrash())
+route('POST', '/api/trash/restore', ({ body }) => restoreTrash(body.id))
+route('POST', '/api/trash/purge', ({ body }) => purgeTrash(body.id))
 
 route('GET', '/api/backups', () => listBackups())
 route('GET', '/api/backups/view', ({ query }) => readBackup(query.get('id') || ''))

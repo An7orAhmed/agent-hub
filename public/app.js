@@ -1,163 +1,27 @@
 import { icon } from './icons.js'
-import { $, $$, esc, api, fmt, bytes, ago, shortPath, toast, run, drawer, modal, closeLayer, confirmBox, loading, empty, debounce } from './core.js'
+import { $, $$, esc, api, fmt, usd, bytes, ago, shortPath, toast, run, drawer, modal, closeLayer, confirmBox, loading, empty, debounce } from './core.js'
 import { stackedBars, hbars } from './charts.js'
+import { PAGES, MODE_LABELS, AGENT_SERIES, state, on, agentOf, agentName, dot, avatar, chartWidth, top, match, pages, fillDays, renderSide, bindSearch, openFile, agentPicker, bindPicker, nav, handlers } from './shared.js'
+import { budgetCard, liveCard, refreshLive, startLivePoll } from './insights.js'
+import './tracker.js'
+import { installBadge, manageTab } from './manage.js'
 
-const PAGES = [
-  { id: 'overview', label: 'Overview', icon: 'home' },
-  { id: 'agents', label: 'Agents', icon: 'bot' },
-  { id: 'mcp', label: 'MCP', icon: 'plug' },
-  { id: 'plugins', label: 'Plugins', icon: 'puzzle' },
-  { id: 'skills', label: 'Skills', icon: 'sparkles' },
-  { id: 'context', label: 'Context', icon: 'book' },
-  { id: 'sessions', label: 'History', icon: 'history' },
-  { id: 'usage', label: 'Usage', icon: 'chart' },
-  { id: 'backups', label: 'Backups', icon: 'archive' }
-]
-
-const MODE_LABELS = { off: 'Off', lite: 'Lite', full: 'Full', ultra: 'Ultra', 'wenyan-lite': '文 Lite', wenyan: '文', 'wenyan-ultra': '文 Ultra' }
-const AGENT_SERIES = { claude: '--series-1', codex: '--series-2' }
-const state = { agents: [], ui: {} }
-const handlers = {}
-const on = (name, fn) => { handlers[name] = fn }
-
-const agentOf = id => state.agents.find(a => a.id === id) || { id, name: id, color: '#888' }
-const agentName = id => agentOf(id).name
-const dot = id => `<span class="agent-dot" style="background:${agentOf(id).color}"></span>`
-const avatar = a => `<div class="avatar" style="background:${a.color}">${esc(a.name[0])}</div>`
-function fillDays(days, count) {
-  const byDate = new Map(days.map(d => [d.date, d]))
-  const end = new Date()
-  const start = count === 'all' ? new Date(`${days[0]?.date || end.toLocaleDateString('en-CA')}T00:00:00`) : new Date(end.getTime() - (count - 1) * 86400000)
-  const out = []
-  for (let t = new Date(start); t <= end; t.setDate(t.getDate() + 1)) {
-    const date = t.toLocaleDateString('en-CA')
-    out.push(byDate.get(date) || { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, byAgent: {} })
-  }
-  return out
-}
-
-const chartWidth = () => Math.max(320, ($('#main').clientWidth || 1000) - 100)
-
-function renderSide(active) {
-  $('#side').innerHTML = `
-    <div class="brand"><div class="logo">${icon('zap')}</div>Agent Hub</div>
-    ${PAGES.map(p => `<a class="nav ${p.id === active ? 'on' : ''}" href="#/${p.id}">${icon(p.icon)}<span>${p.label}</span></a>`).join('')}
-    <div class="grow"></div>
-    <div class="status"><span class="dot ok"></span>localhost:9999</div>`
-}
-
-function top(title, { search, actions = '' } = {}) {
-  const theme = document.documentElement.dataset.theme
-  return `<div class="top">
-    <h1>${esc(title)}</h1>
-    <div class="sp"></div>
-    ${search ? `<div class="search">${icon('search')}<input id="q" placeholder="${esc(search)}" value="${esc(state.ui.q || '')}"></div>` : ''}
-    ${actions}
-    <button class="btn icon" data-act="refresh" title="Refresh">${icon('refresh')}</button>
-    <button class="btn icon" data-act="theme" title="Theme">${icon(theme === 'dark' ? 'sun' : 'moon')}</button>
-  </div>`
-}
-
-function bindSearch(render) {
-  const q = $('#q')
-  if (!q) return
-  q.addEventListener('input', debounce(() => {
-    state.ui.q = q.value
-    render()
-  }))
-}
-
-const match = (q, ...fields) => !q || fields.join(' ').toLowerCase().includes(q.toLowerCase())
-
-async function openFile(path, { readonly = false, title } = {}) {
-  drawer(title || path.split('/').pop(), loading(), { sub: esc(path) })
-  let file
-  try {
-    file = await api(`/api/file?path=${encodeURIComponent(path)}`)
-  } catch (e) {
-    $('.drawer-body').innerHTML = empty('alert', e.message)
-    return
-  }
-  const isJson = /\.json$/i.test(path)
-  let original = file.content
-  const body = `<div class="editor">
-    <div class="bar">
-      ${file.exists ? `<span class="chip">${bytes(file.size)}</span><span class="chip">${ago(file.mtime)}</span>` : '<span class="chip on">New file</span>'}
-      ${isJson ? '<span class="chip" id="valid"></span>' : ''}
-      ${readonly ? `<span class="chip">${icon('eye')}Read only</span>` : ''}
-      <div class="sp" style="flex:1"></div>
-      ${readonly ? '' : `<button class="btn primary sm" id="save" disabled>${icon('save')}Save</button>`}
-    </div>
-    <textarea id="code" spellcheck="false" ${readonly ? 'readonly' : ''}></textarea>
-  </div>`
-  const d = drawer(title || path.split('/').pop(), body, {
-    sub: esc(file.path),
-    onClose: () => {
-      const dirty = !readonly && $('#code')?.value !== original
-      return dirty ? window.confirm('Discard changes?') : true
-    }
-  })
-  const code = $('#code', d)
-  const save = $('#save', d)
-  code.value = file.content
-  const check = () => {
-    if (save) save.disabled = code.value === original
-    const v = $('#valid', d)
-    if (!v) return
-    try {
-      if (code.value.trim()) JSON.parse(code.value)
-      v.className = 'chip ok'
-      v.innerHTML = `${icon('check')}Valid JSON`
-    } catch {
-      v.className = 'chip bad'
-      v.innerHTML = `${icon('alert')}Invalid JSON`
-    }
-  }
-  check()
-  code.addEventListener('input', check)
-  code.addEventListener('keydown', e => {
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end')
-      check()
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
-      e.preventDefault()
-      save?.click()
-    }
-  })
-  save?.addEventListener('click', async () => {
-    save.disabled = true
-    const out = await run(api('/api/file', { method: 'PUT', body: { path, content: code.value } }), 'Saved').catch(() => null)
-    if (out) original = code.value
-    check()
-    if (out && out.backup) toast('Backup made')
-  })
-}
-
-function agentPicker(list, selected = []) {
-  return `<div class="chips" id="targets">${list.map(a => `<button type="button" class="chip ${selected.includes(a.id) ? 'on' : ''}" data-id="${a.id}" style="height:30px;padding:0 12px;cursor:pointer">${dot(a.id)}${esc(a.name)}</button>`).join('')}</div>`
-}
-
-function bindPicker(root) {
-  $$('#targets .chip', root).forEach(c => c.addEventListener('click', () => c.classList.toggle('on')))
-  return () => $$('#targets .chip.on', root).map(c => c.dataset.id)
-}
-
-const pages = {}
 
 pages.overview = async main => {
   main.innerHTML = top('Overview') + loading()
-  const [usage, sessions, mcp, skills, plugins, savers] = await Promise.all([
+  const [usage, sessions, mcp, skills, plugins, savers, liveList, budgets] = await Promise.all([
     api('/api/usage'),
     api('/api/sessions'),
     api('/api/mcp'),
     api('/api/skills'),
     api('/api/plugins'),
-    api('/api/savers')
+    api('/api/savers'),
+    api('/api/live'),
+    api('/api/budgets')
   ])
   const installed = state.agents.filter(a => a.installed)
-  const missing = state.agents.filter(a => !a.installed)
+  const missing = state.agents.filter(a => !a.installed && !a.leftover)
+  const leftover = state.agents.filter(a => a.leftover)
   const mcpCount = mcp.reduce((s, g) => s + g.servers.length, 0)
   const enabledPlugins = plugins.claude.filter(p => p.enabled).length
   const days = fillDays(usage.days, 30).map(d => ({ date: d.date, ...d.byAgent }))
@@ -171,7 +35,8 @@ pages.overview = async main => {
   main.innerHTML = top('Overview') + `
     <div class="stats">
       ${tile('usage', 'coins', 'Tokens', fmt(usage.total.total), `${fmt(usage.total.output)} out`)}
-      ${tile('usage', 'sun', 'Today', fmt(today?.total || 0), `${todaySessions} session${todaySessions === 1 ? '' : 's'}`)}
+      ${tile('usage', 'sun', 'Today', fmt(today?.total || 0), `${todaySessions} session${todaySessions === 1 ? '' : 's'} · ${usd(today?.cost || 0)}`)}
+      ${tile('insights', 'dollar', 'Cost', usd(usage.total.cost), 'all time')}
       ${tile('sessions', 'history', 'Sessions', fmt(sessions.length), 'all time')}
       ${tile('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length}`)}
       ${tile('mcp', 'plug', 'MCP', mcpCount, mcpCount ? '' : 'Add one')}
@@ -180,6 +45,7 @@ pages.overview = async main => {
       ${rtk.installed ? tile('usage/savers', 'terminal', 'rtk', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} saved`) : ''}
       ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? esc(MODE_LABELS[cave.mode] || cave.mode) : 'Off', cave.enabled ? 'default' : 'disabled') : ''}
     </div>
+    <div class="grid section" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">${liveCard(liveList)}${budgetCard(budgets, { compact: true })}</div>
     <div class="card section">
       <h3>${icon('chart')}Daily tokens<span class="sp"></span><a class="small" href="#/usage">Details</a></h3>
       ${usage.days.length ? stackedBars(days, series, { width: chartWidth() }) : empty('chart', 'No usage yet')}
@@ -197,17 +63,23 @@ pages.overview = async main => {
           </a>`
         }).join('')}
       </div>
+      ${leftover.length ? `<div class="chips" style="margin-top:12px"><span class="small muted">Leftovers</span>${leftover.map(a => `<a class="chip" href="#/agents/${a.id}">${icon('broom')}${esc(a.name)}</a>`).join('')}</div>` : ''}
       ${missing.length ? `<div class="chips" style="margin-top:12px"><span class="small muted">Not installed</span>${missing.map(a => `<span class="chip">${esc(a.name)}</span>`).join('')}</div>` : ''}
     </div>`
+  startLivePoll(refreshLive)
 }
 
 pages.agents = async (main, id) => {
   if (!id) {
-    main.innerHTML = top('Agents') + `<div class="grid g3">${state.agents.map(a => `
-      <a class="card click row" href="#/agents/${a.id}" style="${a.installed ? '' : 'opacity:.55'}">
+    main.innerHTML = top('Agents') + loading()
+    const status = await api('/api/manage')
+    const isOn = a => a.installed
+    const sorted = [...state.agents].sort((x, y) => isOn(y) - isOn(x))
+    main.innerHTML = top('Agents') + `<div class="grid g3">${sorted.map(a => `
+      <a class="card click row" href="#/agents/${a.id}" style="${isOn(a) ? '' : 'opacity:.55'}">
         ${avatar(a)}
         <div class="col" style="flex:1"><b>${esc(a.name)}</b><span class="small muted ellipsis">${esc(a.root)}</span></div>
-        <span class="chip ${a.installed ? 'ok' : ''}">${a.installed ? 'Installed' : 'Missing'}</span>
+        <div class="chips">${status[a.id] ? installBadge(status[a.id]) : `<span class="chip ${a.installed ? 'ok' : ''}">${a.installed ? 'Config' : 'Missing'}</span>`}${a.leftover ? `<span class="chip" title="Leftovers">${icon('broom')}</span>` : ''}</div>
       </a>`).join('')}</div>`
     return
   }
@@ -217,8 +89,13 @@ pages.agents = async (main, id) => {
     <a class="btn icon" href="#/agents">${icon('left')}</a>${avatar(a)}
     <div class="col"><b style="font-size:16px">${esc(a.name)}</b><span class="small muted">${esc(a.root)}</span></div>
     <div class="sp"></div>
-    <div class="tabs"><button class="tab ${tab === 'key' ? 'on' : ''}" data-act="agentTab" data-tab="key">Key files</button><button class="tab ${tab === 'all' ? 'on' : ''}" data-act="agentTab" data-tab="all">All files</button></div>
+    <div class="tabs"><button class="tab ${tab === 'key' ? 'on' : ''}" data-act="agentTab" data-tab="key">Key files</button><button class="tab ${tab === 'all' ? 'on' : ''}" data-act="agentTab" data-tab="all">All files</button><button class="tab ${tab === 'manage' ? 'on' : ''}" data-act="agentTab" data-tab="manage">${icon('settings')} Manage</button></div>
   </div>`
+  if (tab === 'manage') {
+    main.innerHTML = top(a.name) + head + '<div id="manage"></div>'
+    await manageTab($('#manage'), id)
+    return
+  }
   if (tab === 'key') {
     main.innerHTML = top(a.name) + head + `<div class="card list">${a.files.length ? a.files.map(f => `
       <div class="item" data-act="open" data-path="${esc(f.path)}" data-title="${esc(f.label)}">
@@ -496,8 +373,11 @@ pages.sessions = async main => {
   const agentsIn = [...new Set(data.map(s => s.agent))]
   const render = () => {
     const f = state.ui.histAgent || 'all'
+    const sort = state.ui.histSort || 'recent'
+    const tokensOf = s => s.tokens ? s.tokens.input + s.tokens.output + s.tokens.cacheRead + s.tokens.cacheWrite : 0
     const list = data.filter(s => (f === 'all' || s.agent === f) && match(state.ui.q, s.title, s.firstPrompt, s.project, s.text))
-    $('#histfilters').innerHTML = ['all', ...agentsIn].map(x => `<button class="chip ${x === f ? 'on' : ''}" data-act="histAgent" data-f="${x}">${x === 'all' ? 'All' : `${dot(x)}${esc(agentName(x))}`}</button>`).join('') + `<span class="small muted">${list.length}</span>`
+    if (tab === 'sessions' && sort !== 'recent') list.sort(sort === 'cost' ? (a, b) => (b.cost || 0) - (a.cost || 0) : (a, b) => tokensOf(b) - tokensOf(a))
+    $('#histfilters').innerHTML = ['all', ...agentsIn].map(x => `<button class="chip ${x === f ? 'on' : ''}" data-act="histAgent" data-f="${x}">${x === 'all' ? 'All' : `${dot(x)}${esc(agentName(x))}`}</button>`).join('') + `<span class="small muted">${list.length}</span>` + (tab === 'sessions' ? `<div class="sp" style="flex:1"></div><div class="tabs">${[['recent', 'clock'], ['tokens', 'coins'], ['cost', 'dollar']].map(([k, ic]) => `<button class="tab ${sort === k ? 'on' : ''}" data-act="histSort" data-s="${k}" title="Sort by ${k}">${icon(ic)}</button>`).join('')}</div>` : '')
     $('#hist').innerHTML = !list.length ? empty('history', 'Nothing found') : tab === 'sessions'
       ? list.slice(0, 300).map(s => `
         <div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-title="${esc(s.title || s.firstPrompt || 'Session')}">
@@ -507,7 +387,8 @@ pages.sessions = async main => {
             <span class="small muted ellipsis">${esc(shortPath(s.project))} · ${ago(s.end)} · ${s.prompts} prompt${s.prompts === 1 ? '' : 's'}${s.subagents ? ` · ${s.subagents} sub` : ''}</span>
           </div>
           <span class="chip hide-sm">${esc((s.models[0] || '').replace(/^claude-/, ''))}</span>
-          <span class="chip">${icon('coins')}${fmt(s.tokens.input + s.tokens.output + s.tokens.cacheRead + s.tokens.cacheWrite)}</span>
+          <span class="chip">${icon('coins')}${fmt(tokensOf(s))}</span>
+          ${s.cost ? `<span class="chip hide-sm">${usd(s.cost)}</span>` : ''}
         </div>`).join('')
       : list.slice(0, 400).map(p => `
         <div class="item" data-act="copyText" data-text="${esc(p.text)}" title="Click to copy">
@@ -521,6 +402,10 @@ pages.sessions = async main => {
   bindSearch(render)
   on('histAgent', el => {
     state.ui.histAgent = el.dataset.f
+    render()
+  })
+  on('histSort', el => {
+    state.ui.histSort = el.dataset.s
     render()
   })
 }
@@ -554,32 +439,34 @@ on('session', async el => {
 })
 
 pages.usage = async (main, arg) => {
-  main.innerHTML = top('Usage') + loading()
+  const usageActions = `<button class="btn" data-act="prices">${icon('dollar')}<span class="hide-sm">Prices</span></button><button class="btn icon" data-act="csv" title="Export CSV">${icon('download')}</button>`
+  main.innerHTML = top('Usage', { actions: usageActions }) + loading()
   const [u, savers] = await Promise.all([api('/api/usage'), api('/api/savers')])
   const range = state.ui.range || 30
   const days = u.days.length ? fillDays(u.days, range) : []
   const series = Object.keys(AGENT_SERIES).filter(k => u.agents.some(a => a.agent === k)).map(k => ({ key: k, label: agentName(k), color: AGENT_SERIES[k] }))
   const rows = days.map(d => ({ date: d.date, ...d.byAgent }))
   const sum = days.reduce((acc, d) => {
-    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'total']) acc[k] += d[k]
+    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'total', 'cost']) acc[k] += d[k] || 0
     return acc
-  }, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 })
+  }, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 })
+  state.csvDays = days
   const tile = (ic, k, v) => `<div class="card tile"><div class="k">${icon(ic)}${k}</div><div class="v">${fmt(v)}</div></div>`
   const view = state.ui.usageView || 'chart'
   const rtk = savers.rtk
   const cave = savers.caveman
-  main.innerHTML = top('Usage') + `
+  main.innerHTML = top('Usage', { actions: usageActions }) + `
     <div class="filters">
       ${[7, 30, 90, 'all'].map(r => `<button class="chip ${r === range ? 'on' : ''}" data-act="range" data-r="${r}">${r === 'all' ? 'All time' : `${r} days`}</button>`).join('')}
       <div class="sp" style="flex:1"></div>
       <div class="tabs"><button class="tab ${view === 'chart' ? 'on' : ''}" data-act="usageView" data-v="chart">${icon('chart')}</button><button class="tab ${view === 'table' ? 'on' : ''}" data-act="usageView" data-v="table">${icon('table')}</button></div>
     </div>
     <div class="grid tiles">
-      ${tile('coins', 'Total', sum.total)}${tile('in', 'Input', sum.input)}${tile('out', 'Output', sum.output)}${tile('db', 'Cache read', sum.cacheRead)}${tile('save', 'Cache write', sum.cacheWrite)}
+      ${tile('coins', 'Total', sum.total)}${tile('in', 'Input', sum.input)}${tile('out', 'Output', sum.output)}${tile('db', 'Cache read', sum.cacheRead)}${tile('save', 'Cache write', sum.cacheWrite)}<div class="card tile"><div class="k">${icon('dollar')}Cost</div><div class="v">${usd(sum.cost)}</div></div>
     </div>
     <div class="card section">
       <h3>${icon('chart')}Tokens per day</h3>
-      ${!rows.length ? empty('chart', 'No usage') : view === 'chart' ? stackedBars(rows, series, { width: chartWidth() }) : `<div style="overflow:auto;max-height:420px"><table><thead><tr><th>Date</th>${series.map(s => `<th class="n">${esc(s.label)}</th>`).join('')}<th class="n">Input</th><th class="n">Output</th><th class="n">Cache read</th><th class="n">Total</th></tr></thead><tbody>${[...days].reverse().map(d => `<tr><td>${d.date}</td>${series.map(s => `<td class="n">${fmt(d.byAgent[s.key] || 0)}</td>`).join('')}<td class="n">${fmt(d.input)}</td><td class="n">${fmt(d.output)}</td><td class="n">${fmt(d.cacheRead)}</td><td class="n">${fmt(d.total)}</td></tr>`).join('')}</tbody></table></div>`}
+      ${!rows.length ? empty('chart', 'No usage') : view === 'chart' ? stackedBars(rows, series, { width: chartWidth() }) : `<div style="overflow:auto;max-height:420px"><table><thead><tr><th>Date</th>${series.map(s => `<th class="n">${esc(s.label)}</th>`).join('')}<th class="n">Input</th><th class="n">Output</th><th class="n">Cache read</th><th class="n">Total</th><th class="n">Cost</th></tr></thead><tbody>${[...days].reverse().map(d => `<tr><td>${d.date}</td>${series.map(s => `<td class="n">${fmt(d.byAgent[s.key] || 0)}</td>`).join('')}<td class="n">${fmt(d.input)}</td><td class="n">${fmt(d.output)}</td><td class="n">${fmt(d.cacheRead)}</td><td class="n">${fmt(d.total)}</td><td class="n">${usd(d.cost || 0)}</td></tr>`).join('')}</tbody></table></div>`}
     </div>
     <div class="grid g2 section">
       <div class="card"><h3>${icon('brain')}By model · all time</h3>${hbars(u.models, { label: m => m.model, value: m => m.total })}</div>
@@ -617,6 +504,16 @@ on('caveMode', async el => {
   route()
 })
 
+on('csv', () => {
+  const rows = [['date', 'input', 'output', 'cache_read', 'cache_write', 'total', 'cost_usd', 'claude', 'codex'], ...(state.csvDays || []).map(d => [d.date, d.input, d.output, d.cacheRead, d.cacheWrite, d.total, (d.cost || 0).toFixed(4), d.byAgent.claude || 0, d.byAgent.codex || 0])]
+  const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `agent-usage-${new Date().toLocaleDateString('en-CA')}.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+})
+
 on('range', el => {
   state.ui.range = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r)
   route()
@@ -628,7 +525,10 @@ on('usageView', el => {
 })
 
 pages.backups = async main => {
-  main.innerHTML = top('Backups', { search: 'Search backups' }) + loading()
+  const btab = state.ui.backupTab || 'backups'
+  const btabs = `<div class="tabs" style="margin-bottom:14px"><button class="tab ${btab === 'backups' ? 'on' : ''}" data-act="backupTab" data-tab="backups">${icon('archive')} Backups</button><button class="tab ${btab === 'trash' ? 'on' : ''}" data-act="backupTab" data-tab="trash">${icon('trash')} Trash</button></div>`
+  if (btab === 'trash') return trashPage(main, btabs)
+  main.innerHTML = top('Backups', { search: 'Search backups' }) + btabs + loading()
   const list = await api('/api/backups')
   const render = () => {
     const filtered = list.filter(b => match(state.ui.q, b.original))
@@ -641,10 +541,42 @@ pages.backups = async main => {
           <button class="btn sm" data-act="bkRestore" data-id="${esc(b.id)}" data-name="${esc(b.original)}">${icon('restore')}<span class="hide-sm">Restore</span></button></div>`).join('')}</div></div>`
     }).join('') : empty('archive', 'No backups yet')
   }
-  main.innerHTML = top('Backups', { search: 'Search backups' }) + '<div id="bk"></div>'
+  main.innerHTML = top('Backups', { search: 'Search backups' }) + btabs + '<div id="bk"></div>'
   render()
   bindSearch(render)
 }
+
+async function trashPage(main, tabs) {
+  const actions = `<button class="btn danger" data-act="trashPurge" data-id="*">${icon('trash')}<span class="hide-sm">Empty trash</span></button>`
+  main.innerHTML = top('Backups') + tabs + loading()
+  const list = await api('/api/trash')
+  const total = list.reduce((a, t) => a + t.size, 0)
+  main.innerHTML = top('Backups', { actions: list.length ? actions : '' }) + tabs + (list.length ? `<div class="filters"><span class="chip">${list.length} item${list.length > 1 ? 's' : ''}</span><span class="chip">${bytes(total)}</span></div><div class="card list">${list.map(t => `
+    <div class="item" style="cursor:default">${icon('trash')}
+      <div class="col" style="flex:1"><b class="ellipsis">${esc(t.label)}</b><span class="small muted ellipsis mono">${esc(t.items.join(' · ') || t.id)}</span></div>
+      <span class="small muted hide-sm">${bytes(t.size)} · ${ago(t.time)}</span>
+      ${t.restorable ? `<button class="btn sm" data-act="trashRestore" data-id="${esc(t.id)}">${icon('restore')}<span class="hide-sm">Restore</span></button>` : ''}
+      <button class="btn sm icon danger" data-act="trashPurge" data-id="${esc(t.id)}" title="Delete forever">${icon('x')}</button>
+    </div>`).join('')}</div>` : empty('trash', 'Trash is empty'))
+}
+
+on('backupTab', el => {
+  state.ui.backupTab = el.dataset.tab
+  route()
+})
+
+on('trashRestore', async el => {
+  await run(api('/api/trash/restore', { method: 'POST', body: { id: el.dataset.id } }), 'Restored')
+  state.agents = await api('/api/agents')
+  route()
+})
+
+on('trashPurge', async el => {
+  const all = el.dataset.id === '*'
+  if (!await confirmBox(all ? 'Empty trash' : 'Delete forever', all ? 'Delete everything in trash? This cannot be undone.' : 'Delete this item for good? This cannot be undone.')) return
+  await run(api('/api/trash/purge', { method: 'POST', body: { id: el.dataset.id } }), 'Deleted')
+  route()
+})
 
 on('bkView', async el => {
   drawer(el.dataset.name, loading())
@@ -720,5 +652,6 @@ window.addEventListener('resize', debounce(() => {
   if (['overview', 'usage'].includes(lastPage) && !$('#layer').innerHTML) route()
 }, 300))
 
+nav.route = route
 state.agents = await api('/api/agents')
 route()

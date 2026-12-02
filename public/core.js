@@ -25,6 +25,16 @@ export function fmt(n) {
   return String(Math.round(n))
 }
 
+export function usd(n) {
+  if (n == null) return '–'
+  if (n >= 1000) return `$${fmt(n)}`
+  if (n >= 100) return `$${Math.round(n)}`
+  if (n >= 0.01 || n === 0) return `$${n.toFixed(2)}`
+  return `$${n.toFixed(3)}`
+}
+
+export const pct = (n, digits = 0) => `${(n * 100).toFixed(digits)}%`
+
 export const bytes = n => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n > 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`
 
 export function ago(ts) {

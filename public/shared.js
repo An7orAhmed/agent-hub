@@ -1,0 +1,150 @@
+import { icon } from './icons.js'
+import { $, $$, esc, api, bytes, ago, toast, run, drawer, loading, empty, debounce } from './core.js'
+export const PAGES = [
+  { id: 'overview', label: 'Overview', icon: 'home' },
+  { id: 'agents', label: 'Agents', icon: 'bot' },
+  { id: 'mcp', label: 'MCP', icon: 'plug' },
+  { id: 'plugins', label: 'Plugins', icon: 'puzzle' },
+  { id: 'skills', label: 'Skills', icon: 'sparkles' },
+  { id: 'context', label: 'Context', icon: 'book' },
+  { id: 'sessions', label: 'History', icon: 'history' },
+  { id: 'tracker', label: 'Tracker', icon: 'target' },
+  { id: 'usage', label: 'Usage', icon: 'chart' },
+  { id: 'insights', label: 'Insights', icon: 'pulse' },
+  { id: 'backups', label: 'Backups', icon: 'archive' }
+]
+
+export const MODE_LABELS = { off: 'Off', lite: 'Lite', full: 'Full', ultra: 'Ultra', 'wenyan-lite': '文 Lite', wenyan: '文', 'wenyan-ultra': '文 Ultra' }
+export const AGENT_SERIES = { claude: '--series-1', codex: '--series-2' }
+export const state = { agents: [], ui: {} }
+export const handlers = {}
+export const on = (name, fn) => { handlers[name] = fn }
+
+export const agentId = tool => ({ 'claude-code': 'claude' }[tool] || tool)
+export const agentOf = id => state.agents.find(a => a.id === id) || { id, name: id, color: '#888' }
+export const agentName = id => agentOf(id).name
+export const dot = id => `<span class="agent-dot" style="background:${agentOf(id).color}"></span>`
+export const avatar = a => `<div class="avatar" style="background:${a.color}">${esc(a.name[0])}</div>`
+export function fillDays(days, count) {
+  const byDate = new Map(days.map(d => [d.date, d]))
+  const end = new Date()
+  const start = count === 'all' ? new Date(`${days[0]?.date || end.toLocaleDateString('en-CA')}T00:00:00`) : new Date(end.getTime() - (count - 1) * 86400000)
+  const out = []
+  for (let t = new Date(start); t <= end; t.setDate(t.getDate() + 1)) {
+    const date = t.toLocaleDateString('en-CA')
+    out.push(byDate.get(date) || { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, byAgent: {} })
+  }
+  return out
+}
+
+export const chartWidth = () => Math.max(320, ($('#main').clientWidth || 1000) - 100)
+
+export function renderSide(active) {
+  $('#side').innerHTML = `
+    <div class="brand"><div class="logo">${icon('zap')}</div>Agent Hub</div>
+    ${PAGES.map(p => `<a class="nav ${p.id === active ? 'on' : ''}" href="#/${p.id}">${icon(p.icon)}<span>${p.label}</span></a>`).join('')}
+    <div class="grow"></div>
+    <div class="status"><span class="dot ok"></span>localhost:9999</div>`
+}
+
+export function top(title, { search, actions = '' } = {}) {
+  const theme = document.documentElement.dataset.theme
+  return `<div class="top">
+    <h1>${esc(title)}</h1>
+    <div class="sp"></div>
+    ${search ? `<div class="search">${icon('search')}<input id="q" placeholder="${esc(search)}" value="${esc(state.ui.q || '')}"></div>` : ''}
+    ${actions}
+    <button class="btn icon" data-act="refresh" title="Refresh">${icon('refresh')}</button>
+    <button class="btn icon" data-act="theme" title="Theme">${icon(theme === 'dark' ? 'sun' : 'moon')}</button>
+  </div>`
+}
+
+export function bindSearch(render) {
+  const q = $('#q')
+  if (!q) return
+  q.addEventListener('input', debounce(() => {
+    state.ui.q = q.value
+    render()
+  }))
+}
+
+export const match = (q, ...fields) => !q || fields.join(' ').toLowerCase().includes(q.toLowerCase())
+
+export async function openFile(path, { readonly = false, title } = {}) {
+  drawer(title || path.split('/').pop(), loading(), { sub: esc(path) })
+  let file
+  try {
+    file = await api(`/api/file?path=${encodeURIComponent(path)}`)
+  } catch (e) {
+    $('.drawer-body').innerHTML = empty('alert', e.message)
+    return
+  }
+  const isJson = /\.json$/i.test(path)
+  let original = file.content
+  const body = `<div class="editor">
+    <div class="bar">
+      ${file.exists ? `<span class="chip">${bytes(file.size)}</span><span class="chip">${ago(file.mtime)}</span>` : '<span class="chip on">New file</span>'}
+      ${isJson ? '<span class="chip" id="valid"></span>' : ''}
+      ${readonly ? `<span class="chip">${icon('eye')}Read only</span>` : ''}
+      <div class="sp" style="flex:1"></div>
+      ${readonly ? '' : `<button class="btn primary sm" id="save" disabled>${icon('save')}Save</button>`}
+    </div>
+    <textarea id="code" spellcheck="false" ${readonly ? 'readonly' : ''}></textarea>
+  </div>`
+  const d = drawer(title || path.split('/').pop(), body, {
+    sub: esc(file.path),
+    onClose: () => {
+      const dirty = !readonly && $('#code')?.value !== original
+      return dirty ? window.confirm('Discard changes?') : true
+    }
+  })
+  const code = $('#code', d)
+  const save = $('#save', d)
+  code.value = file.content
+  const check = () => {
+    if (save) save.disabled = code.value === original
+    const v = $('#valid', d)
+    if (!v) return
+    try {
+      if (code.value.trim()) JSON.parse(code.value)
+      v.className = 'chip ok'
+      v.innerHTML = `${icon('check')}Valid JSON`
+    } catch {
+      v.className = 'chip bad'
+      v.innerHTML = `${icon('alert')}Invalid JSON`
+    }
+  }
+  check()
+  code.addEventListener('input', check)
+  code.addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      e.preventDefault()
+      code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end')
+      check()
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+      e.preventDefault()
+      save?.click()
+    }
+  })
+  save?.addEventListener('click', async () => {
+    save.disabled = true
+    const out = await run(api('/api/file', { method: 'PUT', body: { path, content: code.value } }), 'Saved').catch(() => null)
+    if (out) original = code.value
+    check()
+    if (out && out.backup) toast('Backup made')
+  })
+}
+
+export function agentPicker(list, selected = []) {
+  return `<div class="chips" id="targets">${list.map(a => `<button type="button" class="chip ${selected.includes(a.id) ? 'on' : ''}" data-id="${a.id}" style="height:30px;padding:0 12px;cursor:pointer">${dot(a.id)}${esc(a.name)}</button>`).join('')}</div>`
+}
+
+export function bindPicker(root) {
+  $$('#targets .chip', root).forEach(c => c.addEventListener('click', () => c.classList.toggle('on')))
+  return () => $$('#targets .chip.on', root).map(c => c.dataset.id)
+}
+
+export const pages = {}
+
+export const nav = { route: () => {} }

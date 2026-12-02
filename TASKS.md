@@ -12,9 +12,18 @@
 - [x] UI: responsive layout, dark and light theme
 - [x] launchd service on port 9999
 - [x] End to end check
+- [x] Cost per model, day, project, session; editable prices
+- [x] Insights: heatmap, streaks, cache hit, tool use and errors, averages, top sessions, month projection
+- [x] Budgets (daily, weekly, monthly in USD or tokens) and live session card
+- [x] Tracker: projects with TASKS.md progress and branch, follow-ups toggle, conversation logs
+- [x] History sort by cost or tokens, usage CSV export
+- [x] Agent manage tab: detect installs, install, uninstall, reset config, clear config, leftovers, job log
+- [x] Trash with restore and empty
+- [x] Browser check of all pages, fake home test of manage actions
 
 ## Ideas
+- Prices for GPT and other non Claude models (set in Usage → Prices)
+- Budget alerts as macOS notifications
+- Installers for Factory Droid, Trae, Vibe, Oh My Pi, Hermes
 - Gemini and OpenCode session history when they write any
-- Cost estimate per model
 - Edit MCP server in place (now remove and add)
-- Caveman mode switch
