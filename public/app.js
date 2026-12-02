@@ -147,8 +147,9 @@ const pages = {}
 
 pages.overview = async main => {
   main.innerHTML = top('Overview') + loading()
-  const [usage, mcp, skills, plugins, savers] = await Promise.all([
+  const [usage, sessions, mcp, skills, plugins, savers] = await Promise.all([
     api('/api/usage'),
+    api('/api/sessions'),
     api('/api/mcp'),
     api('/api/skills'),
     api('/api/plugins'),
@@ -160,17 +161,19 @@ pages.overview = async main => {
   const enabledPlugins = plugins.claude.filter(p => p.enabled).length
   const days = fillDays(usage.days, 30).map(d => ({ date: d.date, ...d.byAgent }))
   const series = Object.keys(AGENT_SERIES).filter(k => usage.agents.some(a => a.agent === k)).map(k => ({ key: k, label: agentName(k), color: AGENT_SERIES[k] }))
-  const rtkSaved = savers.rtk?.gain?.summary?.total_saved
-  const tile = (ic, k, v, s = '') => `<div class="card tile"><div class="k">${icon(ic)}${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`
+  const tile = (href, ic, k, v, s = '') => `<a class="card tile click" href="#/${href}"><div class="k">${icon(ic)}${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</a>`
+  const rtk = savers.rtk
+  const cave = savers.caveman
   main.innerHTML = top('Overview') + `
     <div class="grid tiles">
-      ${tile('coins', 'Tokens', fmt(usage.total.total), `${fmt(usage.total.output)} output`)}
-      ${tile('history', 'Sessions', fmt(usage.sessions), 'Claude and Codex')}
-      ${tile('bot', 'Agents', installed.length, `of ${state.agents.length} known`)}
-      ${tile('plug', 'MCP servers', mcpCount)}
-      ${tile('sparkles', 'Skills', skills.length)}
-      ${tile('puzzle', 'Plugins', `${enabledPlugins}/${plugins.claude.length}`, 'enabled')}
-      ${tile('zap', 'rtk saved', rtkSaved != null ? fmt(rtkSaved) : '–', savers.caveman?.installed ? `Caveman ${esc(savers.caveman.mode)}` : '')}
+      ${tile('usage', 'coins', 'Tokens used', fmt(usage.total.total), `${fmt(usage.total.output)} output`)}
+      ${tile('sessions', 'history', 'Sessions', fmt(sessions.length), 'Claude and Codex')}
+      ${tile('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length} known`)}
+      ${tile('mcp', 'plug', 'MCP servers', mcpCount, mcpCount ? '' : 'Add one')}
+      ${tile('skills', 'sparkles', 'Skills', skills.length)}
+      ${tile('plugins', 'puzzle', 'Plugins', `${enabledPlugins}/${plugins.claude.length}`, 'enabled')}
+      ${rtk.installed ? tile('usage/savers', 'terminal', 'rtk savings', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} tokens saved`) : ''}
+      ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? `<span style="text-transform:capitalize">${esc(cave.mode)}</span>` : 'Off', cave.enabled ? 'Short replies on' : 'Plugin disabled') : ''}
     </div>
     <div class="card section">
       <h3>${icon('chart')}Daily tokens<span class="sp"></span><a class="small" href="#/usage">Details</a></h3>
@@ -545,7 +548,7 @@ on('session', async el => {
   d.scrollTop = d.scrollHeight
 })
 
-pages.usage = async main => {
+pages.usage = async (main, arg) => {
   main.innerHTML = top('Usage') + loading()
   const [u, savers] = await Promise.all([api('/api/usage'), api('/api/savers')])
   const range = state.ui.range || 30
@@ -577,10 +580,11 @@ pages.usage = async main => {
       <div class="card"><h3>${icon('brain')}By model · all time</h3>${hbars(u.models, { label: m => m.model, value: m => m.total })}</div>
       <div class="card"><h3>${icon('folder')}By project · all time</h3>${hbars(u.projects, { label: p => p.project.split('/').slice(-2).join('/'), title: p => p.project, value: p => p.total })}</div>
     </div>
-    <div class="section-title section">${icon('zap')}Token savers</div>
+    <div class="section-title section" id="savers">${icon('zap')}Token savers</div>
     <div class="grid g2">
       <div class="card">
         <h3>${icon('terminal')}rtk<span class="sp"></span>${rtk.installed ? `<span class="chip ok">${esc(rtk.version)}</span>` : '<span class="chip bad">Missing</span>'}</h3>
+        <div class="small muted" style="margin:-6px 0 12px">Trims command output before the AI reads it</div>
         ${rtk.installed ? `<div class="grid tiles" style="grid-template-columns:repeat(3,1fr)">
           <div class="tile"><div class="k">Saved</div><div class="v">${fmt(rtk.gain.summary.total_saved)}</div></div>
           <div class="tile"><div class="k">Avg</div><div class="v">${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%</div></div>
@@ -589,6 +593,7 @@ pages.usage = async main => {
       </div>
       <div class="card">
         <h3>${icon('msg')}Caveman<span class="sp"></span>${cave.installed ? `<button class="switch ${cave.enabled ? 'on' : ''}" data-act="pluginToggle" data-id="${esc(cave.id)}" data-on="${cave.enabled}" aria-label="Enable caveman"></button>` : '<span class="chip">Not installed</span>'}</h3>
+        <div class="small muted" style="margin:-6px 0 12px">Makes Claude reply in fewer words</div>
         ${cave.installed ? `<div class="grid tiles" style="grid-template-columns:repeat(3,1fr)">
           <div class="tile"><div class="k">Mode</div><div class="v" style="text-transform:capitalize">${esc(cave.mode)}</div></div>
           <div class="tile"><div class="k">Sessions</div><div class="v">${fmt(cave.sessions)}</div></div>
@@ -596,6 +601,7 @@ pages.usage = async main => {
         </div>` : ''}
       </div>
     </div>`
+  if (arg === 'savers') $('#savers').scrollIntoView({ behavior: 'smooth' })
 }
 
 on('range', el => {
