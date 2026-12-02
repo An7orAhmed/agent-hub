@@ -11,9 +11,10 @@ import './home.js'
 import { extTabs } from './extensions.js'
 
 
-pages.overview = async main => {
-  main.innerHTML = top('Overview') + loading()
-  const [usage, sessions, mcp, skills, plugins, savers, liveList, budgets] = await Promise.all([
+pages.overview = async (main, arg) => {
+  const actions = `<button class="btn" data-act="prices">${icon('dollar')}<span class="hide-sm">Prices</span></button><button class="btn icon" data-act="csv" title="Export CSV">${icon('download')}</button>`
+  main.innerHTML = top('Overview', { actions }) + loading()
+  const [u, sessions, mcp, skills, plugins, savers, liveList, budgets] = await Promise.all([
     api('/api/usage'),
     api('/api/sessions'),
     api('/api/mcp'),
@@ -28,34 +29,80 @@ pages.overview = async main => {
   const leftover = state.agents.filter(a => a.leftover)
   const mcpCount = mcp.reduce((s, g) => s + g.servers.length, 0)
   const enabledPlugins = plugins.claude.filter(p => p.enabled).length
-  const days = fillDays(usage.days, 30).map(d => ({ date: d.date, ...d.byAgent }))
-  const series = Object.keys(AGENT_SERIES).filter(k => usage.agents.some(a => a.agent === k)).map(k => ({ key: k, label: agentName(k), color: AGENT_SERIES[k] }))
-  const tile = (href, ic, k, v, s = '') => `<a class="card tile click" href="#/${href}" title="${esc(k)}"><div class="k">${icon(ic)}<span class="ellipsis">${k}</span></div><div class="v ellipsis">${v}</div><div class="s ellipsis">${s || '&nbsp;'}</div></a>`
+  const series = Object.keys(AGENT_SERIES).filter(k => u.agents.some(a => a.agent === k)).map(k => ({ key: k, label: agentName(k), color: AGENT_SERIES[k] }))
+  const link = (href, ic, k, v, s = '') => `<a class="card tile click" href="#/${href}" title="${esc(k)}"><div class="k">${icon(ic)}<span class="ellipsis">${k}</span></div><div class="v ellipsis">${v}</div><div class="s ellipsis">${s || '&nbsp;'}</div></a>`
   const rtk = savers.rtk
   const cave = savers.caveman
   const todayDate = new Date().toLocaleDateString('en-CA')
-  const today = usage.days.find(d => d.date === todayDate)
+  const today = u.days.find(d => d.date === todayDate)
   const todaySessions = sessions.filter(x => x.end && new Date(x.end).toLocaleDateString('en-CA') === todayDate).length
-  main.innerHTML = top('Overview') + `
+  const range = state.ui.range || 30
+  const days = u.days.length ? fillDays(u.days, range) : []
+  const rows = days.map(d => ({ date: d.date, ...d.byAgent }))
+  const sum = days.reduce((acc, d) => {
+    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'total', 'cost']) acc[k] += d[k] || 0
+    return acc
+  }, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 })
+  state.csvDays = days
+  const tile = (ic, k, v) => `<div class="card tile"><div class="k">${icon(ic)}${k}</div><div class="v">${v}</div></div>`
+  const view = state.ui.usageView || 'chart'
+  main.innerHTML = top('Overview', { actions }) + `
     <div class="stats">
-      ${tile('usage', 'coins', 'Tokens', fmt(usage.total.total), `${fmt(usage.total.output)} out`)}
-      ${tile('usage', 'sun', 'Today', fmt(today?.total || 0), `${todaySessions} session${todaySessions === 1 ? '' : 's'} · ${usd(today?.cost || 0)}`)}
-      ${tile('insights', 'dollar', 'Cost', usd(usage.total.cost), 'all time')}
-      ${tile('sessions', 'history', 'Sessions', fmt(sessions.length), 'all time')}
-      ${tile('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length}`)}
-      ${tile('mcp', 'plug', 'MCP', mcpCount, mcpCount ? '' : 'Add one')}
-      ${tile('skills', 'sparkles', 'Skills', skills.length)}
-      ${tile('plugins', 'puzzle', 'Plugins', `${enabledPlugins}/${plugins.claude.length}`, 'enabled')}
-      ${rtk.installed ? tile('usage/savers', 'terminal', 'rtk', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} saved`) : ''}
-      ${cave.installed ? tile('usage/savers', 'msg', 'Caveman', cave.enabled ? esc(MODE_LABELS[cave.mode] || cave.mode) : 'Off', cave.enabled ? 'default' : 'disabled') : ''}
+      ${link('overview/usage', 'coins', 'Tokens', fmt(u.total.total), `${fmt(u.total.output)} out`)}
+      ${link('overview/usage', 'sun', 'Today', fmt(today?.total || 0), `${todaySessions} session${todaySessions === 1 ? '' : 's'} · ${usd(today?.cost || 0)}`)}
+      ${link('insights', 'dollar', 'Cost', usd(u.total.cost), 'all time')}
+      ${link('sessions', 'history', 'Sessions', fmt(sessions.length), 'all time')}
+      ${link('agents', 'bot', 'Agents', installed.length, `of ${state.agents.length}`)}
+      ${link('mcp', 'plug', 'MCP', mcpCount, mcpCount ? '' : 'Add one')}
+      ${link('skills', 'sparkles', 'Skills', skills.length)}
+      ${link('plugins', 'puzzle', 'Plugins', `${enabledPlugins}/${plugins.claude.length}`, 'enabled')}
+      ${rtk.installed ? link('overview/savers', 'terminal', 'rtk', `${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%`, `${fmt(rtk.gain.summary.total_saved)} saved`) : ''}
+      ${cave.installed ? link('overview/savers', 'msg', 'Caveman', cave.enabled ? esc(MODE_LABELS[cave.mode] || cave.mode) : 'Off', cave.enabled ? 'default' : 'disabled') : ''}
     </div>
     <div class="grid section" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">${liveCard(liveList)}${budgetCard(budgets, { compact: true })}</div>
+    <div class="section-title section" id="usage">${icon('chart')}Usage</div>
+    <div class="filters">
+      ${[7, 30, 90, 'all'].map(r => `<button class="chip ${r === range ? 'on' : ''}" data-act="range" data-r="${r}">${r === 'all' ? 'All time' : `${r} days`}</button>`).join('')}
+      <div class="sp" style="flex:1"></div>
+      <div class="tabs"><button class="tab ${view === 'chart' ? 'on' : ''}" data-act="usageView" data-v="chart" title="Chart">${icon('chart')}</button><button class="tab ${view === 'table' ? 'on' : ''}" data-act="usageView" data-v="table" title="Table">${icon('table')}</button></div>
+    </div>
+    <div class="grid tiles">
+      ${tile('coins', 'Total', fmt(sum.total))}${tile('in', 'Input', fmt(sum.input))}${tile('out', 'Output', fmt(sum.output))}${tile('db', 'Cache read', fmt(sum.cacheRead))}${tile('save', 'Cache write', fmt(sum.cacheWrite))}${tile('dollar', 'Cost', usd(sum.cost))}
+    </div>
     <div class="card section">
-      <h3>${icon('chart')}Daily tokens<span class="sp"></span><a class="small" href="#/usage">Details</a></h3>
-      ${usage.days.length ? stackedBars(days, series, { width: chartWidth() }) : empty('chart', 'No usage yet')}
+      <h3>${icon('chart')}Tokens per day</h3>
+      ${!rows.length ? empty('chart', 'No usage yet') : view === 'chart' ? stackedBars(rows, series, { width: chartWidth() }) : `<div style="overflow:auto;max-height:420px"><table><thead><tr><th>Date</th>${series.map(s => `<th class="n">${esc(s.label)}</th>`).join('')}<th class="n">Input</th><th class="n">Output</th><th class="n">Cache read</th><th class="n">Total</th><th class="n">Cost</th></tr></thead><tbody>${[...days].reverse().map(d => `<tr><td>${d.date}</td>${series.map(s => `<td class="n">${fmt(d.byAgent[s.key] || 0)}</td>`).join('')}<td class="n">${fmt(d.input)}</td><td class="n">${fmt(d.output)}</td><td class="n">${fmt(d.cacheRead)}</td><td class="n">${fmt(d.total)}</td><td class="n">${usd(d.cost || 0)}</td></tr>`).join('')}</tbody></table></div>`}
+    </div>
+    <div class="grid g2 section">
+      <div class="card"><h3>${icon('brain')}By model · all time</h3>${hbars(u.models, { label: m => m.model, value: m => m.total })}</div>
+      <div class="card"><h3>${icon('folder')}By project · all time</h3>${hbars(u.projects, { label: p => p.project.split('/').slice(-2).join('/'), title: p => p.project, value: p => p.total })}</div>
+    </div>
+    <div class="section-title section" id="savers">${icon('zap')}Token savers</div>
+    <div class="grid g2">
+      <div class="card">
+        <h3>${icon('terminal')}rtk<span class="sp"></span>${rtk.installed ? `<span class="chip ok">${esc(rtk.version)}</span>` : '<span class="chip bad">Missing</span>'}</h3>
+        <div class="small muted" style="margin:-6px 0 12px">Trims command output before the AI reads it</div>
+        ${rtk.installed ? `<div class="grid" style="grid-template-columns:repeat(3,1fr)">
+          <div class="tile"><div class="k">Saved</div><div class="v">${fmt(rtk.gain.summary.total_saved)}</div></div>
+          <div class="tile"><div class="k">Avg</div><div class="v">${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%</div></div>
+          <div class="tile"><div class="k">Commands</div><div class="v">${fmt(rtk.gain.summary.total_commands)}</div></div>
+        </div>` : empty('terminal', rtk.error)}
+      </div>
+      <div class="card">
+        <h3>${icon('msg')}Caveman<span class="sp"></span>${cave.installed ? `<button class="switch ${cave.enabled ? 'on' : ''}" data-act="pluginToggle" data-id="${esc(cave.id)}" data-on="${cave.enabled}" aria-label="Enable caveman"></button>` : '<span class="chip">Not installed</span>'}</h3>
+        <div class="small muted" style="margin:-6px 0 12px">Makes Claude reply in fewer words</div>
+        ${cave.installed ? `
+          <div class="small muted" style="margin-bottom:6px">Default mode · new sessions</div>
+          <div class="tabs" style="margin-bottom:14px">${cave.modes.map(m => `<button class="tab ${m === cave.mode ? 'on' : ''}" data-act="caveMode" data-mode="${m}" ${cave.enabled ? '' : 'disabled'}>${esc(MODE_LABELS[m] || m)}</button>`).join('')}</div>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+            <div class="tile"><div class="k">Last session</div><div class="v" style="font-size:18px">${esc(MODE_LABELS[cave.lastMode] || cave.lastMode || '–')}</div></div>
+            <div class="tile"><div class="k">Sessions</div><div class="v" style="font-size:18px">${fmt(cave.sessions)}</div></div>
+            <div class="tile"><div class="k">Last used</div><div class="v" style="font-size:18px">${ago(cave.lastUsed) || '–'}</div></div>
+          </div>` : ''}
+      </div>
     </div>
     <div class="section">
-      <div class="section-title">${icon('bot')}Agents</div>
+      <div class="section-title section">${icon('bot')}Agents</div>
       <div class="grid g3">
         ${installed.map(a => {
           const servers = mcp.find(g => g.agent === a.id)?.servers.length || 0
@@ -70,21 +117,58 @@ pages.overview = async main => {
       ${leftover.length ? `<div class="chips" style="margin-top:12px"><span class="small muted">Leftovers</span>${leftover.map(a => `<a class="chip" href="#/agents/${a.id}">${icon('broom')}${esc(a.name)}</a>`).join('')}</div>` : ''}
       ${missing.length ? `<div class="chips" style="margin-top:12px"><span class="small muted">Not installed</span>${missing.map(a => `<span class="chip">${esc(a.name)}</span>`).join('')}</div>` : ''}
     </div>`
+  if (arg === 'usage' || arg === 'savers') $(`#${arg}`)?.scrollIntoView({ behavior: 'smooth' })
   startLivePoll(refreshLive)
 }
 
+pages.usage = (main, arg) => pages.overview(main, arg || 'usage')
+
 pages.agents = async (main, id) => {
   if (!id) {
-    main.innerHTML = top('Agents') + loading()
-    const status = await api('/api/manage')
+    main.innerHTML = top('Agents', { search: 'Search agents, files, memory' }) + loading()
+    const [status, ctx] = await Promise.all([api('/api/manage'), api('/api/context')])
     const isOn = a => a.installed
     const sorted = [...state.agents].sort((x, y) => isOn(y) - isOn(x))
-    main.innerHTML = top('Agents') + `<div class="grid g3">${sorted.map(a => `
-      <a class="card click row" href="#/agents/${a.id}" style="${isOn(a) ? '' : 'opacity:.55'}">
-        ${avatar(a)}
-        <div class="col" style="flex:1"><b>${esc(a.name)}</b><span class="small muted ellipsis">${esc(a.root)}</span></div>
-        <div class="chips">${status[a.id] ? installBadge(status[a.id]) : `<span class="chip ${a.installed ? 'ok' : ''}">${a.installed ? 'Config' : 'Missing'}</span>`}${a.leftover ? `<span class="chip" title="Leftovers">${icon('broom')}</span>` : ''}</div>
-      </a>`).join('')}</div>`
+    const render = () => {
+      const q = state.ui.q
+      const agents = sorted.filter(a => match(q, a.name, a.root, a.id))
+      const shown = agents.filter(a => isOn(a) || a.leftover || q || state.ui.allAgents)
+      const hiddenCount = agents.length - shown.length
+      const global = ctx.global.filter(f => match(q, f.label, f.path, agentName(f.agent)))
+      const memory = ctx.memory.filter(f => match(q, f.label, f.group))
+      const groups = Object.groupBy(memory, f => f.group)
+      $('#agentsall').innerHTML = `
+        <div class="grid g3">${shown.map(a => `
+          <a class="card click row" href="#/agents/${a.id}" style="${isOn(a) ? '' : 'opacity:.55'}">
+            ${avatar(a)}
+            <div class="col" style="flex:1"><b>${esc(a.name)}</b><span class="small muted ellipsis">${esc(a.root)}</span></div>
+            <div class="chips">${status[a.id] ? installBadge(status[a.id]) : `<span class="chip ${a.installed ? 'ok' : ''}">${a.installed ? 'Config' : 'Missing'}</span>`}${a.leftover ? `<span class="chip" title="Leftovers">${icon('broom')}</span>` : ''}</div>
+          </a>`).join('') || empty('bot', 'No agents match')}</div>
+        ${hiddenCount ? `<button class="btn sm" data-act="allAgents" style="margin-top:10px">${icon('plus')}${hiddenCount} more not installed</button>` : state.ui.allAgents && !q ? `<button class="btn sm" data-act="allAgents" style="margin-top:10px">Show installed only</button>` : ''}
+        <div class="section-title section" id="context">${icon('book')}Instructions<span class="chip">${global.length}</span></div>
+        <div class="grid g3">${global.map(f => `
+          <div class="card click row" data-act="open" data-path="${esc(f.path)}" data-title="${esc(agentName(f.agent))} · ${esc(f.label)}" style="${f.exists ? '' : 'opacity:.6'}">
+            ${dot(f.agent)}
+            <div class="col" style="flex:1"><b>${esc(agentName(f.agent))} · ${esc(f.label)}</b><span class="small muted mono ellipsis">${esc(f.path)}</span></div>
+            <span class="chip">${f.exists ? bytes(f.size) : 'Create'}</span>
+          </div>`).join('') || empty('book', 'No instruction files')}</div>
+        <div class="section-title section" id="memory">${icon('brain')}Memory<span class="chip">${memory.length}</span></div>
+        ${Object.keys(groups).length ? Object.entries(groups).map(([g, files]) => `
+          <div class="card" style="margin-bottom:12px"><h3>${icon('folder')}<span class="ellipsis">${esc(g)}</span><span class="chip">${files.length}</span></h3>
+            <div class="list">${files.map(f => `<div class="item" data-act="openMem" data-path="${esc(f.path)}" data-title="${esc(f.label)}">${icon(f.label === 'MEMORY' ? 'list' : 'brain')}<span class="ellipsis" style="flex:1">${esc(f.label)}</span><span class="small muted">${ago(f.mtime)}</span><button class="btn sm icon danger play" data-act="memDelete" data-path="${esc(f.path)}" title="Delete">${icon('trash')}</button></div>`).join('')}</div>
+          </div>`).join('') : empty('brain', 'No memory files')}`
+    }
+    main.innerHTML = top('Agents', { search: 'Search agents, files, memory' }) + '<div id="agentsall"></div>'
+    render()
+    bindSearch(render)
+    on('allAgents', () => {
+      state.ui.allAgents = !state.ui.allAgents
+      render()
+    })
+    if (state.ui.agentsAnchor) {
+      $(`#${state.ui.agentsAnchor}`)?.scrollIntoView({ behavior: 'smooth' })
+      state.ui.agentsAnchor = null
+    }
     return
   }
   const a = agentOf(id)
@@ -343,30 +427,9 @@ on('skillNew', () => {
   }
 })
 
-pages.context = async main => {
-  main.innerHTML = top('Context', { search: 'Search' }) + loading()
-  const data = await api('/api/context')
-  const render = () => {
-    const global = data.global.filter(f => match(state.ui.q, f.label, f.path, f.agent))
-    const memory = data.memory.filter(f => match(state.ui.q, f.label, f.group))
-    const groups = Object.groupBy(memory, f => f.group)
-    $('#ctx').innerHTML = `
-      <div class="section-title">${icon('book')}Instructions</div>
-      <div class="grid g3">${global.map(f => `
-        <div class="card click row" data-act="open" data-path="${esc(f.path)}" data-title="${esc(agentName(f.agent))} · ${esc(f.label)}" style="${f.exists ? '' : 'opacity:.6'}">
-          ${dot(f.agent)}
-          <div class="col" style="flex:1"><b>${esc(agentName(f.agent))} · ${esc(f.label)}</b><span class="small muted mono ellipsis">${esc(f.path)}</span></div>
-          <span class="chip">${f.exists ? bytes(f.size) : 'Create'}</span>
-        </div>`).join('')}</div>
-      <div class="section-title section">${icon('brain')}Memory<span class="chip">${memory.length}</span></div>
-      ${Object.keys(groups).length ? Object.entries(groups).map(([g, files]) => `
-        <div class="card" style="margin-bottom:12px"><h3>${icon('folder')}<span class="ellipsis">${esc(g)}</span><span class="chip">${files.length}</span></h3>
-          <div class="list">${files.map(f => `<div class="item" data-act="openMem" data-path="${esc(f.path)}" data-title="${esc(f.label)}">${icon(f.label === 'MEMORY' ? 'list' : 'brain')}<span class="ellipsis" style="flex:1">${esc(f.label)}</span><span class="small muted">${ago(f.mtime)}</span><button class="btn sm icon danger play" data-act="memDelete" data-path="${esc(f.path)}" title="Delete">${icon('trash')}</button></div>`).join('')}</div>
-        </div>`).join('') : empty('brain', 'No memory files')}`
-  }
-  main.innerHTML = top('Context', { search: 'Search' }) + '<div id="ctx"></div>'
-  render()
-  bindSearch(render)
+pages.context = (main, arg) => {
+  state.ui.agentsAnchor = arg === 'memory' ? 'memory' : 'context'
+  return pages.agents(main)
 }
 
 pages.sessions = async main => {
@@ -443,67 +506,6 @@ on('session', async el => {
   d.scrollTop = d.scrollHeight
 })
 
-pages.usage = async (main, arg) => {
-  const usageActions = `<button class="btn" data-act="prices">${icon('dollar')}<span class="hide-sm">Prices</span></button><button class="btn icon" data-act="csv" title="Export CSV">${icon('download')}</button>`
-  main.innerHTML = top('Usage', { actions: usageActions }) + loading()
-  const [u, savers] = await Promise.all([api('/api/usage'), api('/api/savers')])
-  const range = state.ui.range || 30
-  const days = u.days.length ? fillDays(u.days, range) : []
-  const series = Object.keys(AGENT_SERIES).filter(k => u.agents.some(a => a.agent === k)).map(k => ({ key: k, label: agentName(k), color: AGENT_SERIES[k] }))
-  const rows = days.map(d => ({ date: d.date, ...d.byAgent }))
-  const sum = days.reduce((acc, d) => {
-    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'total', 'cost']) acc[k] += d[k] || 0
-    return acc
-  }, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 })
-  state.csvDays = days
-  const tile = (ic, k, v) => `<div class="card tile"><div class="k">${icon(ic)}${k}</div><div class="v">${fmt(v)}</div></div>`
-  const view = state.ui.usageView || 'chart'
-  const rtk = savers.rtk
-  const cave = savers.caveman
-  main.innerHTML = top('Usage', { actions: usageActions }) + `
-    <div class="filters">
-      ${[7, 30, 90, 'all'].map(r => `<button class="chip ${r === range ? 'on' : ''}" data-act="range" data-r="${r}">${r === 'all' ? 'All time' : `${r} days`}</button>`).join('')}
-      <div class="sp" style="flex:1"></div>
-      <div class="tabs"><button class="tab ${view === 'chart' ? 'on' : ''}" data-act="usageView" data-v="chart">${icon('chart')}</button><button class="tab ${view === 'table' ? 'on' : ''}" data-act="usageView" data-v="table">${icon('table')}</button></div>
-    </div>
-    <div class="grid tiles">
-      ${tile('coins', 'Total', sum.total)}${tile('in', 'Input', sum.input)}${tile('out', 'Output', sum.output)}${tile('db', 'Cache read', sum.cacheRead)}${tile('save', 'Cache write', sum.cacheWrite)}<div class="card tile"><div class="k">${icon('dollar')}Cost</div><div class="v">${usd(sum.cost)}</div></div>
-    </div>
-    <div class="card section">
-      <h3>${icon('chart')}Tokens per day</h3>
-      ${!rows.length ? empty('chart', 'No usage') : view === 'chart' ? stackedBars(rows, series, { width: chartWidth() }) : `<div style="overflow:auto;max-height:420px"><table><thead><tr><th>Date</th>${series.map(s => `<th class="n">${esc(s.label)}</th>`).join('')}<th class="n">Input</th><th class="n">Output</th><th class="n">Cache read</th><th class="n">Total</th><th class="n">Cost</th></tr></thead><tbody>${[...days].reverse().map(d => `<tr><td>${d.date}</td>${series.map(s => `<td class="n">${fmt(d.byAgent[s.key] || 0)}</td>`).join('')}<td class="n">${fmt(d.input)}</td><td class="n">${fmt(d.output)}</td><td class="n">${fmt(d.cacheRead)}</td><td class="n">${fmt(d.total)}</td><td class="n">${usd(d.cost || 0)}</td></tr>`).join('')}</tbody></table></div>`}
-    </div>
-    <div class="grid g2 section">
-      <div class="card"><h3>${icon('brain')}By model · all time</h3>${hbars(u.models, { label: m => m.model, value: m => m.total })}</div>
-      <div class="card"><h3>${icon('folder')}By project · all time</h3>${hbars(u.projects, { label: p => p.project.split('/').slice(-2).join('/'), title: p => p.project, value: p => p.total })}</div>
-    </div>
-    <div class="section-title section" id="savers">${icon('zap')}Token savers</div>
-    <div class="grid g2">
-      <div class="card">
-        <h3>${icon('terminal')}rtk<span class="sp"></span>${rtk.installed ? `<span class="chip ok">${esc(rtk.version)}</span>` : '<span class="chip bad">Missing</span>'}</h3>
-        <div class="small muted" style="margin:-6px 0 12px">Trims command output before the AI reads it</div>
-        ${rtk.installed ? `<div class="grid" style="grid-template-columns:repeat(3,1fr)">
-          <div class="tile"><div class="k">Saved</div><div class="v">${fmt(rtk.gain.summary.total_saved)}</div></div>
-          <div class="tile"><div class="k">Avg</div><div class="v">${Math.round(rtk.gain.summary.avg_savings_pct || 0)}%</div></div>
-          <div class="tile"><div class="k">Commands</div><div class="v">${fmt(rtk.gain.summary.total_commands)}</div></div>
-        </div>` : empty('terminal', rtk.error)}
-      </div>
-      <div class="card">
-        <h3>${icon('msg')}Caveman<span class="sp"></span>${cave.installed ? `<button class="switch ${cave.enabled ? 'on' : ''}" data-act="pluginToggle" data-id="${esc(cave.id)}" data-on="${cave.enabled}" aria-label="Enable caveman"></button>` : '<span class="chip">Not installed</span>'}</h3>
-        <div class="small muted" style="margin:-6px 0 12px">Makes Claude reply in fewer words</div>
-        ${cave.installed ? `
-          <div class="small muted" style="margin-bottom:6px">Default mode · new sessions</div>
-          <div class="tabs" style="margin-bottom:14px">${cave.modes.map(m => `<button class="tab ${m === cave.mode ? 'on' : ''}" data-act="caveMode" data-mode="${m}" ${cave.enabled ? '' : 'disabled'}>${esc(MODE_LABELS[m] || m)}</button>`).join('')}</div>
-          <div class="grid" style="grid-template-columns:repeat(3,1fr)">
-            <div class="tile"><div class="k">Last session</div><div class="v" style="font-size:18px">${esc(MODE_LABELS[cave.lastMode] || cave.lastMode || '–')}</div></div>
-            <div class="tile"><div class="k">Sessions</div><div class="v" style="font-size:18px">${fmt(cave.sessions)}</div></div>
-            <div class="tile"><div class="k">Last used</div><div class="v" style="font-size:18px">${ago(cave.lastUsed) || '–'}</div></div>
-          </div>` : ''}
-      </div>
-    </div>`
-  if (arg === 'savers') $('#savers').scrollIntoView({ behavior: 'smooth' })
-}
-
 on('caveMode', async el => {
   await run(api('/api/caveman/mode', { method: 'POST', body: { mode: el.dataset.mode } }), `Caveman ${MODE_LABELS[el.dataset.mode]} · new sessions`)
   route()
@@ -519,15 +521,20 @@ on('csv', () => {
   URL.revokeObjectURL(a.href)
 })
 
-on('range', el => {
-  state.ui.range = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r)
-  route()
-})
+async function keepScroll(fn) {
+  const y = scrollY
+  fn()
+  await route()
+  scrollTo(0, y)
+}
 
-on('usageView', el => {
+on('range', el => keepScroll(() => {
+  state.ui.range = el.dataset.r === 'all' ? 'all' : Number(el.dataset.r)
+}))
+
+on('usageView', el => keepScroll(() => {
   state.ui.usageView = el.dataset.v
-  route()
-})
+}))
 
 pages.backups = async main => {
   const btab = state.ui.backupTab || 'backups'

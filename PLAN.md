@@ -31,7 +31,7 @@ Runs at `http://localhost:9999` as a launchd user service.
 | `service/` | launchd install and uninstall scripts |
 
 ## Pages
-Home (canvas), Overview, Agents (Manage tab), Extensions (MCP servers, Plugins, Browse MCP, Browse plugins), Skills, Context, History, Projects, Usage, Insights, Backups (with Trash). Runs open in a docked side panel, no Runs page
+Home (canvas), Overview (with usage, token savers, agents), Agents (Manage tab), Extensions (MCP servers, Plugins, Browse MCP, Browse plugins), Skills, Context, History, Projects, Insights, Backups (with Trash). Runs open in a docked side panel, no Runs page
 
 ## Rules
 - Binds to 127.0.0.1 only, checks Host and Origin headers
@@ -73,3 +73,7 @@ Home is a pan and zoom mindmap: the laptop in the center, projects around it, ru
 - `lib/platform.js`: shell per OS, kill process tree, open with app, sizes (du or walk), statfs disk, folder picker
 - `lib/projclean.js`: per project caches (Node, Next, Vite, Python, Flutter, iOS, Android, Rust, .NET), git safety checks
 - `lib/cleaner.js`: machine wide cleanup targets per OS, official clean commands when installed, otherwise delete contents inside home or temp only
+
+## Phase 6: git and live status
+- `lib/git.js`: non interactive git (GIT_TERMINAL_PROMPT=0), one queue per repo, porcelain v2 status, branches, log, stash, actions, AI commit message via claude -p haiku
+- `lib/ports.js`: listening processes mapped to projects by working folder

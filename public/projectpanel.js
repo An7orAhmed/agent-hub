@@ -1,11 +1,11 @@
 import { icon } from './icons.js'
-import { $, $$, esc, api, bytes, ago, usd, run, toast, confirmBox, loading, empty } from './core.js'
+import { $, $$, esc, api, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
 import { on, state, dot, agentName } from './shared.js'
-import { subscribe, allProcs, allRuns, getSystem, ACTIVE } from './live.js'
+import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE } from './live.js'
 import { openNewRun, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
 
-const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
+const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['git', 'branch', 'Git'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
 const RISK = { safe: ['ok', 'Safe'], redownload: ['', 'Re-download'], caution: ['bad', 'Careful'] }
 const KIND = { cache: 'Cache', build: 'Build', deps: 'Packages' }
 const GROUPS = [['serve', 'Serve'], ['task', 'Tasks'], ['setup', 'Setup']]
@@ -17,6 +17,7 @@ export const panelOn = h => {
   hooks = h
 }
 
+const busyBox = text => `<div class="pp-loading"><div class="spin"></div><span>${esc(text)}</span></div>`
 const procsOf = p => allProcs().filter(x => x.project === p.path)
 const latestFor = (p, cmdId) => procsOf(p).find(x => x.commandId === cmdId)
 
@@ -38,7 +39,7 @@ function header(p) {
     <button class="btn sm icon" data-act="ppOpenApp" data-app="finder" title="Finder">${icon('folder')}</button>
     <button class="btn sm icon" data-act="ppOpenApp" data-app="terminal" title="Terminal">${icon('terminal')}</button>
   </div>
-  <div class="tabs pp-tabs">${TABS.map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
+  <div class="tabs pp-tabs">${TABS.map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}" title="${label}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
 }
 
 function cmdRow(p, c) {
@@ -58,10 +59,23 @@ function cmdRow(p, c) {
   </div>`
 }
 
+function extRow(x, withProject = false) {
+  return `<div class="pp-cmd running">
+    <div class="col" style="flex:1;min-width:0">
+      <div class="row" style="gap:6px"><b class="ellipsis">${esc(x.self ? 'Agent Hub' : x.command)}${withProject ? ` · ${esc(x.project.split('/').pop())}` : ''}</b><span class="chip ok"><span class="live-dot"></span>running</span>${x.self ? '<span class="chip">this app</span>' : ''}</div>
+      <span class="small muted mono">pid ${x.pid}</span>
+      <div class="chips" style="margin-top:4px">${x.urls.map(u => `<a class="chip on" href="${esc(u)}" target="_blank" rel="noopener">${icon('globe')}${esc(u.replace(/^https?:\/\//, ''))}</a>`).join('')}</div>
+    </div>
+    ${x.self ? '' : `<button class="btn sm danger" data-act="ppStopExt" data-pid="${x.pid}" data-name="${esc(x.command)}" title="Stop">${icon('stop')}</button>`}
+  </div>`
+}
+
 function runTab(p) {
   const g = p.git
   const groups = GROUPS.map(([id, label]) => [label, p.commands.filter(c => c.group === id)]).filter(([, list]) => list.length)
+  const ext = allExternal().filter(x => x.project === p.path)
   return `
+    ${ext.length ? `<div class="pp-section"><div class="pp-title">Running outside Agent Hub</div>${ext.map(x => extRow(x)).join('')}</div>` : ''}
     ${groups.length ? groups.map(([label, list]) => `<div class="pp-section"><div class="pp-title">${label}</div>${list.map(c => cmdRow(p, c)).join('')}</div>`).join('') : empty('play', 'No run commands found')}
     <div class="pp-section"><div class="pp-title">Custom</div>
       <form class="pp-addcmd" id="ppaddcmd">
@@ -204,7 +218,7 @@ async function aiTab(p, body) {
 }
 
 async function tasksTab(p, body) {
-  body.innerHTML = loading()
+  body.innerHTML = busyBox('Loading')
   const [projects, tracker] = await Promise.all([api('/api/projects'), api('/api/tracker')])
   if (current !== p.path || state.ui.panelTab !== 'tasks') return
   const tasks = projects.find(x => x.path === p.path)?.tasks
@@ -231,6 +245,7 @@ function renderBody(p) {
   if (tab === 'ai') aiTab(p, body)
   if (tab === 'tasks') tasksTab(p, body)
   if (tab === 'disk') diskTab(p, body)
+  if (tab === 'git') gitTab(p, body)
 }
 
 async function loadDevices(p) {
@@ -254,8 +269,109 @@ function bindRun(p, body) {
 let reloadFn = null
 const refresh = () => reloadFn?.()
 
+const GIT_STATE = { M: ['', 'M', 'Modified'], A: ['ok', 'A', 'Added'], D: ['bad', 'D', 'Deleted'], R: ['on', 'R', 'Renamed'], C: ['on', 'C', 'Copied'], T: ['', 'T', 'Type changed'], U: ['bad', 'U', 'Conflict'], '?': ['ok', 'N', 'New file'] }
+
+function gitFile(f, staged) {
+  const code = staged ? f.index : f.tree
+  const [cls, letter, title] = GIT_STATE[code] || ['', code, code]
+  const sel = state.ui.gitDiff?.path === f.path && Boolean(state.ui.gitDiff?.staged) === staged
+  return `<div class="item gfile ${sel ? 'on' : ''}" data-act="ppGitDiff" data-path="${esc(f.path)}" data-staged="${staged ? 1 : 0}">
+    <span class="chip ${cls}" title="${title}" style="min-width:24px;justify-content:center">${letter}</span>
+    <span class="mono ellipsis" style="flex:1" title="${esc(f.from ? `${f.from} → ${f.path}` : f.path)}">${esc(f.path)}</span>
+    ${staged ? `<button class="btn sm icon play" data-act="ppGit" data-op="unstage" data-path="${esc(f.path)}" title="Unstage">−</button>`
+      : `<button class="btn sm icon play danger" data-act="ppGit" data-op="discard" data-path="${esc(f.path)}" title="Discard changes">${icon('restore')}</button><button class="btn sm icon play" data-act="ppGit" data-op="stage" data-path="${esc(f.path)}" title="Stage">+</button>`}
+  </div>`
+}
+
+function diffHtml(text) {
+  if (!text) return '<div class="small muted">No changes</div>'
+  return `<pre class="diff">${text.split('\n').map(l => {
+    const cls = l.startsWith('+++') || l.startsWith('---') || l.startsWith('diff ') || l.startsWith('index ') ? 'dh' : l.startsWith('+') ? 'da' : l.startsWith('-') ? 'dd' : l.startsWith('@@') ? 'dc' : ''
+    return `<span class="${cls}">${esc(l) || ' '}</span>`
+  }).join('')}</pre>`
+}
+
+async function gitTab(p, body) {
+  if (!body.querySelector('.gitwrap')) body.innerHTML = busyBox('Loading')
+  const g = await api(`/api/git?project=${encodeURIComponent(p.path)}`).catch(e => ({ error: e.message }))
+  if (current !== p.path || state.ui.panelTab !== 'git') return
+  if (g.error) return (body.innerHTML = empty('alert', g.error))
+  if (!g.repo) return (body.innerHTML = `${empty('branch', 'Not a git repository')}<div class="row" style="justify-content:center"><button class="btn sm primary" data-act="ppGit" data-op="init">${icon('branch')}git init</button></div>`)
+  const local = g.branches.filter(b => !b.remote)
+  const remote = g.branches.filter(b => b.remote && !local.some(l => b.name.endsWith(`/${l.name}`)))
+  const msg = state.ui.gitMsg?.[p.path] || ''
+  const nothingStaged = !g.staged.length
+  const diverged = g.ahead && g.behind
+  const scroll = body.scrollTop
+  body.innerHTML = `<div class="gitwrap">
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <select id="gbranch" style="flex:1;min-width:140px;height:32px">
+        ${g.branch ? '' : '<option selected>(detached)</option>'}
+        <optgroup label="Local">${local.map(b => `<option value="${esc(b.name)}" ${b.current ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</optgroup>
+        ${remote.length ? `<optgroup label="Remote">${remote.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</optgroup>` : ''}
+      </select>
+      <button class="btn sm icon" data-act="ppGitBranch" title="New branch">${icon('plus')}</button>
+      ${g.branch && local.length > 1 ? `<button class="btn sm icon" data-act="ppGitDelBranch" title="Delete a branch">${icon('trash')}</button>` : ''}
+    </div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+      ${g.upstream ? `<span class="chip" title="Upstream">${icon('link')}${esc(g.upstream)}</span>` : g.remotes.length ? '<span class="chip">no upstream</span>' : '<span class="chip">no remote</span>'}
+      ${g.ahead ? `<span class="chip on" title="Commits to push">↑${g.ahead}</span>` : ''}${g.behind ? `<span class="chip on" title="Commits to pull">↓${g.behind}</span>` : ''}
+      <span class="sp" style="flex:1"></span>
+      ${g.remotes.length ? `<button class="btn sm" data-act="ppGit" data-op="fetch" title="Fetch">${icon('refresh')}<span class="hide-sm">Fetch</span></button>
+      <button class="btn sm" data-act="ppGit" data-op="pull" title="Pull, fast forward only">${icon('in')}Pull</button>
+      ${diverged ? `<button class="btn sm warn" data-act="ppGit" data-op="pull-rebase" title="Rebase your commits on top">${icon('in')}Rebase</button>` : ''}
+      <button class="btn sm ${g.ahead || !g.upstream ? 'primary' : ''}" data-act="ppGit" data-op="push" title="Push">${icon('out')}Push</button>` : ''}
+    </div>
+    <div class="pp-section">
+      <textarea id="gmsg" class="mono" rows="3" placeholder="Commit message">${esc(msg)}</textarea>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
+        <button class="btn sm" data-act="ppGitAi" title="Write message with Claude Haiku">${icon('sparkles')}<span class="hide-sm">Write</span></button>
+        <label class="small row" style="gap:5px"><input type="checkbox" id="gall" ${nothingStaged ? 'checked' : ''}>Stage all</label>
+        <span class="sp" style="flex:1"></span>
+        <button class="btn sm" data-act="ppGitCommit" data-push="0" ${g.files.length ? '' : 'disabled'}>${icon('check')}Commit</button>
+        ${g.remotes.length ? `<button class="btn sm primary" data-act="ppGitCommit" data-push="1" ${g.files.length ? '' : 'disabled'}>${icon('out')}Commit &amp; push</button>` : ''}
+      </div>
+    </div>
+    ${g.staged.length ? `<div class="pp-section"><div class="pp-title row">Staged · ${g.staged.length}<span class="sp" style="flex:1"></span><button class="btn sm" data-act="ppGit" data-op="unstage-all">Unstage all</button></div><div class="list">${g.staged.map(f => gitFile(f, true)).join('')}</div></div>` : ''}
+    <div class="pp-section"><div class="pp-title row">Changes · ${g.changes.length}<span class="sp" style="flex:1"></span>${g.changes.length ? `<button class="btn sm" data-act="ppGit" data-op="stage-all">Stage all</button>` : ''}${g.changes.length ? `<button class="btn sm" data-act="ppGit" data-op="stash" title="Stash all changes">${icon('archive')}Stash</button>` : ''}</div>
+      ${g.changes.length ? `<div class="list">${g.changes.map(f => gitFile(f, false)).join('')}</div>` : '<div class="small muted">Working tree clean</div>'}</div>
+    ${g.stashes.length ? `<div class="pp-section"><div class="pp-title row">Stash · ${g.stashes.length}<span class="sp" style="flex:1"></span><button class="btn sm" data-act="ppGit" data-op="unstash">${icon('restore')}Pop latest</button></div>${g.stashes.slice(0, 5).map(s => `<div class="small muted ellipsis">${esc(s.ref)} · ${esc(s.subject)}</div>`).join('')}</div>` : ''}
+    <div id="gdiff"></div>
+    <div class="pp-section"><div class="pp-title">History</div><div class="list">${g.log.map(c => `
+      <div class="item" style="cursor:default;align-items:flex-start" title="${esc(c.hash)}">
+        <span class="mono small muted">${esc(c.short)}</span>
+        <div class="col" style="flex:1;min-width:0"><span class="ellipsis">${esc(c.subject)}</span><span class="small muted">${esc(c.author)} · ${ago(c.time)}</span></div>
+        <div class="chips" style="justify-content:flex-end">${c.refs.slice(0, 3).map(r => `<span class="chip ${r.startsWith('HEAD') ? 'on' : ''}">${esc(r.replace('HEAD -> ', ''))}</span>`).join('')}</div>
+      </div>`).join('') || '<div class="small muted">No commits yet</div>'}</div></div>
+  </div>`
+  body.scrollTop = scroll
+  const ta = $('#gmsg', body)
+  ta.addEventListener('input', () => {
+    state.ui.gitMsg = { ...state.ui.gitMsg, [p.path]: ta.value }
+  })
+  $('#gbranch', body).addEventListener('change', async e => {
+    const out = await run(api('/api/git/checkout', { method: 'POST', body: { project: p.path, branch: e.target.value } }), `Switched to ${e.target.value}`).catch(() => null)
+    state.ui.gitDiff = null
+    gitTab(p, body)
+    if (out) refresh()
+  })
+  const sel = state.ui.gitDiff
+  if (sel && [...g.staged, ...g.changes].some(f => f.path === sel.path)) showDiff(p, sel.path, sel.staged)
+}
+
+async function showDiff(p, file, staged) {
+  const el = document.getElementById('gdiff')
+  if (!el) return
+  el.innerHTML = `<div class="pp-section"><div class="pp-title row"><span class="mono ellipsis" style="text-transform:none;letter-spacing:0">${esc(file)}</span><span class="sp" style="flex:1"></span><button class="btn sm icon" data-act="ppGitDiffClose" title="Close">${icon('x')}</button></div>${loading()}</div>`
+  const d = await api(`/api/git/diff?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(file)}&staged=${staged ? 1 : 0}`).catch(e => ({ diff: '', error: e.message }))
+  const box = el.querySelector('.pp-section')
+  if (!box) return
+  box.lastElementChild.outerHTML = d.error ? empty('alert', d.error) : diffHtml(d.diff)
+  el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
+
 async function diskTab(p, body) {
-  body.innerHTML = `<div class="row small muted" style="gap:8px">${loading()}</div>`
+  body.innerHTML = busyBox('Measuring project')
   const d = await api(`/api/workspace/disk?project=${encodeURIComponent(p.path)}`).catch(e => ({ error: e.message }))
   if (current !== p.path || state.ui.panelTab !== 'disk') return
   if (d.error) return (body.innerHTML = empty('alert', d.error))
@@ -296,7 +412,7 @@ async function diskTab(p, body) {
 }
 
 async function freeSpace(el) {
-  el.innerHTML = `<div class="row small muted" style="gap:8px"><span class="spin sm"></span>Scanning caches…</div>`
+  el.innerHTML = busyBox('Scanning caches')
   const d = await api('/api/cleaner').catch(e => ({ error: e.message }))
   if (!el.isConnected) return
   if (d.error) return (el.innerHTML = empty('alert', d.error))
@@ -327,7 +443,7 @@ async function freeSpace(el) {
     if (!picked.length) return
     const risky = picked.filter(t => t.risk !== 'safe').map(t => t.label)
     if (!await confirmBox('Free up space', `Clean ${picked.length} item${picked.length > 1 ? 's' : ''} (${bytes(picked.reduce((a, t) => a + t.size, 0))})?${risky.length ? ` ${risky.join(', ')} cannot be restored.` : ''}`, 'Clean')) return
-    el.innerHTML = `<div class="row small muted" style="gap:8px"><span class="spin sm"></span>Cleaning…</div>`
+    el.innerHTML = busyBox('Cleaning')
     const out = await run(api('/api/cleaner', { method: 'POST', body: { ids: picked.map(t => t.id) } })).catch(() => null)
     if (out) {
       toast(`Freed ${bytes(out.freed)}`)
@@ -340,6 +456,7 @@ async function freeSpace(el) {
 function laptopPanel(panel) {
   const s = getSystem()
   const procs = allProcs().filter(x => x.status === 'running')
+  const ext = allExternal()
   const runs = allRuns().filter(r => ACTIVE.has(r.status))
   panel.innerHTML = `<div class="pp-head"><div class="laptop">${icon('laptop')}</div><div class="col" style="flex:1"><b style="font-size:15px">${esc(s?.name || 'My PC')}</b><span class="small muted">${esc(s?.os || '')}${s?.model ? ` · ${esc(s.model)}` : ''}</span></div><button class="btn icon" data-act="homeClose">${icon('x')}</button></div>
     <div class="pp-body">
@@ -349,8 +466,9 @@ function laptopPanel(panel) {
         ${s.disk ? `<div class="tile"><div class="k">${icon('archive')}Disk free</div><div class="v">${bytes(s.disk.free)}</div><div class="s">of ${bytes(s.disk.total)}</div></div>` : ''}
         ${s.battery ? `<div class="tile"><div class="k">${icon('zap')}Battery</div><div class="v">${Math.round(s.battery.pct * 100)}%</div><div class="s">${s.battery.charging ? 'charging' : 'on battery'}</div></div>` : ''}
       </div>` : ''}
-      <div class="pp-section"><div class="pp-title">Running servers</div>${procs.length ? procs.map(x => `<div class="pp-cmd running"><div class="col" style="flex:1;min-width:0"><b class="ellipsis">${esc(x.name)} · ${esc(x.label)}</b>${x.urls[0] ? `<a class="small" href="${esc(x.urls[0])}" target="_blank" rel="noopener">${esc(x.urls[0])}</a>` : ''}</div><button class="btn sm danger" data-act="ppStop" data-proc="${x.id}">${icon('stop')}</button></div>`).join('') : '<div class="small muted">None</div>'}</div>
+      <div class="pp-section"><div class="pp-title">Running servers</div>${ext.map(x => extRow(x, true)).join('')}${procs.length || ext.length ? procs.map(x => `<div class="pp-cmd running"><div class="col" style="flex:1;min-width:0"><b class="ellipsis">${esc(x.name)} · ${esc(x.label)}</b>${x.urls[0] ? `<a class="small" href="${esc(x.urls[0])}" target="_blank" rel="noopener">${esc(x.urls[0])}</a>` : ''}</div><button class="btn sm danger" data-act="ppStop" data-proc="${x.id}">${icon('stop')}</button></div>`).join('') : '<div class="small muted">None</div>'}</div>
       <div class="pp-section"><div class="pp-title">Agents working</div>${runs.length ? `<div class="list">${runs.map(r => `<a class="item" href="#" data-act="runOpen" data-id="${r.id}">${dot(r.agent)}<span class="ellipsis" style="flex:1">${esc(r.title)}</span><span class="chip on">${esc(r.status)}</span></a>`).join('')}</div>` : '<div class="small muted">None</div>'}</div>
+      <div class="pp-section"><div class="pp-title">Projects on this PC</div><div id="autoscan"><button class="btn sm primary" data-act="ppAutoScan">${icon('search')}Auto scan</button></div></div>
       <div class="pp-section"><div class="pp-title">Free up space</div><div id="freespace"><button class="btn sm primary" data-act="ppFreeScan">${icon('broom')}Scan caches and temp files</button></div></div>
       <div class="pp-section row" style="gap:8px"><button class="btn sm primary" data-act="runNew">${icon('play')}New run</button><button class="btn sm" data-act="homeAdd">${icon('plus')}Add project</button></div>
     </div>`
@@ -372,9 +490,160 @@ export function renderPanel(panel, p, { reload, soft = false } = {}) {
 
 const project = () => hooks.getData()?.projects.find(x => x.path === current)
 
+async function autoScan(el) {
+  el.innerHTML = busyBox('Scanning your home folder')
+  const r = await api('/api/workspace/scan').catch(e => ({ error: e.message }))
+  if (!el.isConnected) return
+  if (r.error) return (el.innerHTML = empty('alert', r.error))
+  const fresh = r.found.filter(f => !f.known)
+  const recent = Date.now() - 90 * 86400000
+  if (!fresh.length) return (el.innerHTML = `<div class="small muted">${r.found.length} projects found, all already on the canvas</div><button class="btn sm" data-act="ppAutoScan" style="margin-top:8px">${icon('refresh')}Scan again</button>`)
+  const groups = Object.groupBy(fresh, f => f.path.split('/').slice(0, -1).join('/') || '~')
+  el.innerHTML = `
+    <div class="row small" style="gap:8px;margin-bottom:6px">
+      <span class="muted">${fresh.length} new · ${r.found.length - fresh.length} already added · ${r.dirs} folders in ${r.ms < 1000 ? `${r.ms} ms` : `${(r.ms / 1000).toFixed(1)}s`}${r.truncated ? ' · stopped early' : ''}</span>
+      <span class="sp" style="flex:1"></span>
+      <button class="btn sm" data-scanpick="recent">Recent</button><button class="btn sm" data-scanpick="all">All</button><button class="btn sm" data-scanpick="none">None</button>
+    </div>
+    <div class="scanlist">${Object.entries(groups).map(([g, list]) => `
+      <div class="pp-title" style="margin:10px 0 4px">${esc(g)}</div>
+      ${list.map(f => `<label class="item" title="${esc(f.path)}">
+        <input type="checkbox" value="${esc(f.path)}" data-recent="${f.mtime > recent ? 1 : 0}" ${f.mtime > recent ? 'checked' : ''}>
+        ${typeBadge(f.types[0], 'sm')}
+        <div class="col" style="flex:1;min-width:0"><span class="ellipsis">${esc(f.name)}</span><span class="small muted ellipsis">${esc(f.types.join(' · '))}${f.git ? ' · git' : ''}${f.hidden ? ' · hidden' : ''}</span></div>
+        <span class="small muted">${ago(f.mtime)}</span>
+      </label>`).join('')}`).join('')}</div>
+    <div class="row" style="margin-top:10px"><span class="small muted" id="scansum"></span><span class="sp" style="flex:1"></span><button class="btn sm primary" id="scanimport">${icon('download')}Import</button></div>`
+  const sum = () => {
+    const n = $$('.scanlist input:checked', el).length
+    $('#scansum', el).textContent = n ? `${n} selected` : 'Nothing selected'
+    $('#scanimport', el).disabled = !n
+  }
+  el.addEventListener('change', sum)
+  el.querySelectorAll('[data-scanpick]').forEach(b => b.addEventListener('click', () => {
+    $$('.scanlist input', el).forEach(i => {
+      i.checked = b.dataset.scanpick === 'all' || (b.dataset.scanpick === 'recent' && i.dataset.recent === '1')
+    })
+    sum()
+  }))
+  sum()
+  $('#scanimport', el).onclick = async () => {
+    const paths = $$('.scanlist input:checked', el).map(i => i.value)
+    const out = await run(api('/api/workspace/import', { method: 'POST', body: { paths } })).catch(() => null)
+    if (!out) return
+    out.failed.forEach(f => toast(f, 'bad'))
+    toast(`Imported ${out.added.length} project${out.added.length === 1 ? '' : 's'}`)
+    await refresh()
+    autoScan(el)
+  }
+}
+
+on('ppAutoScan', () => {
+  const el = document.getElementById('autoscan')
+  if (el) autoScan(el)
+})
+
 on('ppFreeScan', () => {
   const el = document.getElementById('freespace')
   if (el) freeSpace(el)
+})
+
+on('ppStopExt', async el => {
+  if (!await confirmBox('Stop process', `Stop ${el.dataset.name} (pid ${el.dataset.pid})? It was started outside Agent Hub.`, 'Stop')) return
+  await run(api('/api/listeners/stop', { method: 'POST', body: { pid: Number(el.dataset.pid) } }), 'Stopped')
+})
+
+async function gitBusy(el, label, fn) {
+  const prev = el?.innerHTML
+  if (el) {
+    el.disabled = true
+    el.innerHTML = `<span class="spin sm"></span>${label}`
+  }
+  const out = await fn().catch(() => null)
+  if (el?.isConnected) {
+    el.disabled = false
+    el.innerHTML = prev
+  }
+  return out
+}
+
+const GIT_DONE = { init: 'Repository created', stage: 'Staged', 'stage-all': 'All staged', unstage: 'Unstaged', 'unstage-all': 'All unstaged', discard: 'Changes discarded', fetch: 'Fetched', pull: 'Pulled', 'pull-rebase': 'Rebased', push: 'Pushed', stash: 'Stashed', unstash: 'Stash applied' }
+
+on('ppGit', async el => {
+  const p = project()
+  const { op, path: file } = el.dataset
+  if (op === 'discard' && !await confirmBox('Discard changes', `Throw away all changes in ${file}? This cannot be undone.`, 'Discard')) return
+  if (op === 'pull-rebase' && !await confirmBox('Rebase', 'Replay your local commits on top of the remote branch? Uncommitted changes are stashed and put back.', 'Rebase')) return
+  const out = await gitBusy(el, '', () => run(api(`/api/git/${op}`, { method: 'POST', body: { project: p.path, paths: file ? [file] : undefined } }), GIT_DONE[op]))
+  if (out?.output && ['push', 'pull', 'fetch'].includes(op)) toast(out.output.split('\n').pop())
+  if (op === 'discard' && state.ui.gitDiff?.path === file) state.ui.gitDiff = null
+  renderBody(p)
+  if (['init', 'pull', 'pull-rebase', 'unstash', 'discard'].includes(op)) refresh()
+})
+on('ppGitDiff', el => {
+  const p = project()
+  state.ui.gitDiff = { path: el.dataset.path, staged: el.dataset.staged === '1' }
+  $$('.gfile').forEach(f => f.classList.toggle('on', f === el))
+  showDiff(p, el.dataset.path, el.dataset.staged === '1')
+})
+on('ppGitDiffClose', () => {
+  state.ui.gitDiff = null
+  $$('.gfile').forEach(f => f.classList.remove('on'))
+  const el = document.getElementById('gdiff')
+  if (el) el.innerHTML = ''
+})
+on('ppGitAi', async el => {
+  const p = project()
+  const out = await gitBusy(el, 'Writing', () => run(api('/api/git/message', { method: 'POST', body: { project: p.path } })))
+  if (!out) return
+  const ta = document.getElementById('gmsg')
+  if (ta) ta.value = out.message
+  state.ui.gitMsg = { ...state.ui.gitMsg, [p.path]: out.message }
+})
+on('ppGitCommit', async el => {
+  const p = project()
+  const message = document.getElementById('gmsg')?.value.trim()
+  if (!message) return toast('Write a commit message', 'bad')
+  const all = document.getElementById('gall')?.checked
+  const done = await gitBusy(el, 'Committing', () => run(api('/api/git/commit', { method: 'POST', body: { project: p.path, message, all } }), 'Committed'))
+  if (!done) return
+  state.ui.gitMsg = { ...state.ui.gitMsg, [p.path]: '' }
+  state.ui.gitDiff = null
+  if (el.dataset.push === '1') {
+    const pushed = await gitBusy(el, 'Pushing', () => run(api('/api/git/push', { method: 'POST', body: { project: p.path } }), 'Pushed'))
+    if (pushed?.output) toast(pushed.output)
+  }
+  renderBody(p)
+  refresh()
+})
+on('ppGitBranch', () => {
+  const p = project()
+  const m = modal('New branch', `<div class="field"><label>${icon('branch')} Name</label><input class="input mono" id="nbname" placeholder="feature/my-change" autocomplete="off"></div><div class="small muted">Starts from the current branch and switches to it. Your changes come along.</div>`, `<button class="btn primary" id="ok">${icon('plus')}Create</button>`)
+  const input = $('#nbname', m)
+  input.focus()
+  input.addEventListener('keydown', e => e.key === 'Enter' && $('#ok', m).click())
+  $('#ok', m).onclick = async () => {
+    const name = input.value.trim()
+    if (!name) return
+    const out = await run(api('/api/git/branch', { method: 'POST', body: { project: p.path, name } }), `On ${name}`).catch(() => null)
+    if (!out) return
+    closeLayer()
+    renderBody(p)
+    refresh()
+  }
+})
+on('ppGitDelBranch', async () => {
+  const p = project()
+  const g = await api(`/api/git?project=${encodeURIComponent(p.path)}`)
+  const others = g.branches.filter(b => !b.remote && !b.current).map(b => b.name)
+  if (!others.length) return toast('No other local branches', 'bad')
+  const m = modal('Delete branch', `<div class="field"><label>${icon('branch')} Branch</label><select id="dbname">${others.map(n => `<option>${esc(n)}</option>`).join('')}</select></div><label class="small row" style="gap:6px"><input type="checkbox" id="dbforce">Delete even if not merged</label>`, `<button class="btn primary danger" id="ok">${icon('trash')}Delete</button>`)
+  $('#ok', m).onclick = async () => {
+    const out = await run(api('/api/git/delete-branch', { method: 'POST', body: { project: p.path, name: $('#dbname', m).value, force: $('#dbforce', m).checked } }), 'Branch deleted').catch(() => null)
+    if (!out) return
+    closeLayer()
+    renderBody(p)
+  }
 })
 
 on('ppTab', el => {

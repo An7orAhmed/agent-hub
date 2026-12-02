@@ -6,10 +6,8 @@ export const PAGES = [
   { id: 'agents', label: 'Agents', icon: 'bot' },
   { id: 'mcp', label: 'Extensions', icon: 'puzzle' },
   { id: 'skills', label: 'Skills', icon: 'sparkles' },
-  { id: 'context', label: 'Context', icon: 'book' },
   { id: 'sessions', label: 'History', icon: 'history' },
   { id: 'projects', label: 'Projects', icon: 'folder' },
-  { id: 'usage', label: 'Usage', icon: 'chart' },
   { id: 'insights', label: 'Insights', icon: 'pulse' },
   { id: 'backups', label: 'Backups', icon: 'archive' }
 ]
@@ -39,7 +37,7 @@ export function fillDays(days, count) {
 
 export const chartWidth = () => Math.max(320, ($('#main').clientWidth || 1000) - 100)
 
-const NAV_ALIAS = { tracker: 'projects', plugins: 'mcp', 'mcp-catalog': 'mcp', 'plugin-catalog': 'mcp' }
+const NAV_ALIAS = { context: 'agents', usage: 'overview', tracker: 'projects', plugins: 'mcp', 'mcp-catalog': 'mcp', 'plugin-catalog': 'mcp' }
 
 export function renderSide(page) {
   const active = NAV_ALIAS[page] || page

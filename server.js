@@ -20,12 +20,15 @@ import { listTrash, restoreTrash, purgeTrash } from './lib/trash.js'
 import { saveProvider, deleteProvider } from './lib/providers.js'
 import { createRun, reply, stopRun, deleteRun, listRuns, getRun, runOptions, initRuns } from './lib/runs.js'
 import { handleUpgrade, broadcast, clientCount } from './lib/ws.js'
-import { workspace, suggest, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
+import { workspace, suggest, scanComputer, importProjects, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
 import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll, cleanupOrphans } from './lib/procs.js'
 import { listDir, readFile, rawFile, writeFile } from './lib/fsbrowse.js'
 import { scanProject, cleanProject } from './lib/projclean.js'
 import { scanCleaner, runCleaner } from './lib/cleaner.js'
 import { pickFolder } from './lib/platform.js'
+import { projectListeners, stopListener } from './lib/ports.js'
+import { listTemplates, createFromTemplate } from './lib/templates.js'
+import { overview as gitOverview, diff as gitDiff, action as gitAction, suggestMessage } from './lib/git.js'
 import { startWatchers } from './lib/watch.js'
 
 const PORT = Number(process.env.PORT || 9999)
@@ -117,9 +120,26 @@ route('DELETE', '/api/runs/:id', ({ params }) => deleteRun(params.id))
 route('POST', '/api/providers', ({ body }) => saveProvider(body))
 route('DELETE', '/api/providers', ({ body }) => deleteProvider(body.id))
 
-route('GET', '/api/workspace', async () => ({ ...(await workspace()), system: await system(), procs: listProcs() }))
+async function external(projects) {
+  const own = new Set(listProcs().filter(p => p.status === 'running').flatMap(p => p.urls.map(u => Number(u.split(':').pop().split('/')[0]))))
+  return (await projectListeners(projects).catch(() => [])).filter(l => !l.ports.some(port => own.has(port)))
+}
+
+route('GET', '/api/workspace', async () => {
+  const w = await workspace()
+  return { ...w, system: await system(), procs: listProcs(), external: await external(w.projects) }
+})
+route('POST', '/api/listeners/stop', ({ body }) => stopListener(body.pid))
+route('GET', '/api/templates', () => listTemplates())
+route('POST', '/api/templates', ({ body }) => createFromTemplate(body))
+route('GET', '/api/git', ({ query }) => gitOverview(query.get('project')))
+route('GET', '/api/git/diff', ({ query }) => gitDiff(query.get('project'), query.get('path'), query.get('staged') === '1'))
+route('POST', '/api/git/message', ({ body }) => suggestMessage(body.project))
+route('POST', '/api/git/:action', ({ params, body }) => gitAction(body.project, params.action, body))
 route('GET', '/api/system', () => system())
 route('GET', '/api/workspace/suggest', () => suggest())
+route('GET', '/api/workspace/scan', () => scanComputer())
+route('POST', '/api/workspace/import', ({ body }) => importProjects(body.paths))
 route('GET', '/api/workspace/disk', ({ query }) => scanProject(query.get('project')))
 route('POST', '/api/workspace/clean', ({ body }) => cleanProject(body.project, body.paths))
 route('POST', '/api/pick-folder', () => pickFolder())
@@ -238,7 +258,10 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
   })
 }
 setInterval(async () => {
-  if (clientCount()) broadcast({ type: 'system', system: await system().catch(() => null) })
+  if (!clientCount()) return
+  broadcast({ type: 'system', system: await system().catch(() => null) })
+  const { list } = await knownProjects().catch(() => ({ list: [] }))
+  broadcast({ type: 'external', list: await external(list) })
 }, 10000).unref()
 server.listen(PORT, HOST, () => {
   console.log(`Agent Hub on http://localhost:${PORT}`)

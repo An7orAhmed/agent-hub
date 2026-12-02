@@ -2,6 +2,7 @@ const subs = new Map()
 const runs = new Map()
 const procs = new Map()
 let system = null
+let external = []
 let retry = 0
 
 export const ACTIVE = new Set(['queued', 'running'])
@@ -23,6 +24,7 @@ function dispatch(msg) {
   if (msg.type === 'proc.update') procs.set(msg.proc.id, msg.proc)
   if (msg.type === 'proc.delete') procs.delete(msg.id)
   if (msg.type === 'system') system = msg.system
+  if (msg.type === 'external') external = msg.list
   for (const fn of subs.get(msg.type) || []) fn(msg)
   for (const fn of subs.get('*') || []) fn(msg)
 }
@@ -30,6 +32,10 @@ function dispatch(msg) {
 export function setProcs(list) {
   procs.clear()
   for (const p of list) procs.set(p.id, p)
+}
+export const allExternal = () => external
+export const setExternal = list => {
+  external = list || []
 }
 export const allProcs = () => [...procs.values()].sort((a, b) => b.startedAt - a.startedAt)
 export const getSystem = () => system

@@ -93,10 +93,11 @@ export function createCanvas(viewport, world, { onMove, onDrag, onDragEnd, onTap
     if (pointers.size < 2) pinch = null
     viewport.classList.remove('panning')
     if (drag) {
-      drag.el.classList.remove('dragging')
-      if (drag.moved) onDragEnd?.(drag.id)
-      else onTap?.(drag.id, e)
+      const done = drag
       drag = null
+      done.el.classList.remove('dragging')
+      if (done.moved) onDragEnd?.(done.id)
+      else onTap?.(done.id, e)
     }
     if (pan) {
       if (!pan.moved) onTap?.(pan.node, e)

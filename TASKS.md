@@ -57,9 +57,20 @@
 - [x] Native folder picker for Add project (macOS osascript, Linux zenity or kdialog, Windows FolderBrowserDialog)
 - [x] Portable shell, kill tree, open with, disk, memory, battery (lib/platform.js)
 
+## Phase 6: git and live status
+- [x] Detect servers started outside Agent Hub (lsof, ss, netstat) and show them on cards
+- [x] Status bubbles avoid cards, other bubbles and lines
+- [x] Merge Usage into Overview
+- [x] Git tab: branch switch (local and remote), new and delete branch, stage, unstage, discard, diff, commit, commit and push, fetch, pull ff only, rebase pull, push with upstream, stash, history, git init, AI commit message
+
+## Phase 7: templates
+- [x] New project from template: React (Vite), Next.js, React Native (Expo), Flutter, FastAPI (uv), Python (venv), Swift (Xcode), Android (native Java, Gradle wrapper from Flutter SDK)
+- [x] Detect Swift packages, Xcode projects, native Android projects
+- [x] Cards never overlap (new projects get the nearest free spot, saved clumps are untangled on load)
+- [x] Context only lists files that exist or belong to installed agents
+
 ## Ideas
 - Linux systemd and Windows service install scripts (service/ is launchd only)
-- Git actions in the panel (pull, commit, diff view)
 - Port conflict warning before starting a dev server
 - Syntax highlighting in the file editor
 - Answer permission prompts from the web (claude --permission-prompts host)
