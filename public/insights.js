@@ -112,7 +112,7 @@ async function loadBurn() {
     </h3>
     ${b.tips.map(t => `<div class="burn-tipbox ${t.level}">${icon('alert')}<span>${esc(t.text)}</span></div>`).join('')}
     <div class="grid g2" style="margin-top:10px">
-      <div><div class="pp-title">${icon('layers')}Loaded every session</div>
+      <div><div class="pp-title">${icon('db')}Loaded every session</div>
         <div class="list">${shown.map(burnRow).join('') || empty('check', 'Nothing heavy')}</div>
         ${hidden > 0 || burnAll ? `<button class="btn sm" data-act="burnMore" style="margin-top:8px">${burnAll ? 'Show less' : `Show ${hidden} more`}</button>` : ''}
       </div>
