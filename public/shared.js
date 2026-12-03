@@ -4,11 +4,11 @@ import { $, $$, esc, api, bytes, ago, toast, run, drawer, loading, empty, deboun
 export const PAGES = [
   { id: 'home', label: 'Home', icon: 'laptop' },
   { id: 'overview', label: 'Overview', icon: 'home' },
+  { id: 'projects', label: 'Projects', icon: 'folder' },
   { id: 'agents', label: 'Agents', icon: 'bot' },
   { id: 'mcp', label: 'Extensions', icon: 'puzzle' },
   { id: 'skills', label: 'Skills', icon: 'sparkles' },
   { id: 'sessions', label: 'History', icon: 'history' },
-  { id: 'projects', label: 'Projects', icon: 'folder' },
   { id: 'insights', label: 'Insights', icon: 'pulse' },
   { id: 'backups', label: 'Backups', icon: 'archive' }
 ]
