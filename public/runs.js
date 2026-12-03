@@ -2,6 +2,7 @@ import { icon } from './icons.js'
 import { $, $$, esc, api, fmt, usd, ago, shortPath, toast, run, modal, drawer, closeLayer, confirmBox, loading } from './core.js'
 import { on, state, agentName, dot } from './shared.js'
 import { subscribe, getRunMeta, ACTIVE } from './live.js'
+import { md } from './md.js'
 
 export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
@@ -23,7 +24,7 @@ const elapsed = r => {
 
 function eventHtml(e, agent) {
   if (e.kind === 'user') return `<div class="msg user"><div class="who">${icon('msg')}You</div>${esc(e.text)}</div>`
-  if (e.kind === 'text') return `<div class="msg assistant"><div class="who">${icon('bot')}${esc(agentName(agent))}</div>${esc(e.text)}</div>`
+  if (e.kind === 'text') return `<div class="msg assistant md"><div class="who">${icon('bot')}${esc(agentName(agent))}</div>${md(e.text)}</div>`
   if (e.kind === 'tool') return `<div class="msg tool">${e.sub ? '↳ ' : ''}<b>${esc(e.name)}</b> ${esc(e.text)}</div>`
   if (e.kind === 'result') return `<div class="msg result ${e.error ? 'err' : ''}">${esc(e.text)}</div>`
   if (e.kind === 'error') return `<div class="msg result err">${icon('alert')} ${esc(e.text)}</div>`
@@ -62,12 +63,14 @@ function headHtml(r, { compact = false } = {}) {
   </div>`
 }
 
+const canReply = r => !ACTIVE.has(r.status) && Boolean(r.sessionId)
+const replyHint = r => ACTIVE.has(r.status) ? (r.status === 'queued' ? 'Queued, type your next message' : 'Working, type your next message') : r.sessionId ? 'Reply' : 'No session to continue'
+
 function replyHtml(r) {
-  const active = ACTIVE.has(r.status)
-  const can = !active && r.sessionId
+  const open = ACTIVE.has(r.status) || r.sessionId
   return `<form class="run-reply" data-id="${r.id}">
-    <textarea rows="1" placeholder="${active ? (r.status === 'queued' ? 'Queued' : 'Working…') : can ? 'Reply' : 'No session to continue'}" ${can ? '' : 'disabled'}></textarea>
-    <button class="btn primary icon" ${can ? '' : 'disabled'} title="Send">${icon('send')}</button>
+    <textarea rows="1" placeholder="${replyHint(r)}" ${open ? '' : 'disabled'}></textarea>
+    <button class="btn primary icon" ${canReply(r) ? '' : 'disabled'} title="Send">${icon('send')}</button>
   </form>`
 }
 
@@ -95,11 +98,13 @@ function bindReply(root) {
     form.addEventListener('submit', async e => {
       e.preventDefault()
       const text = ta.value.trim()
-      if (!text) return
-      ta.disabled = true
+      const btn = $('button', form)
+      if (!text || btn.disabled) return
+      btn.disabled = true
       const out = await run(api(`/api/runs/${form.dataset.id}/reply`, { method: 'POST', body: { text } })).catch(() => null)
-      if (!out) ta.disabled = false
-      else ta.value = ''
+      if (!out) return (btn.disabled = !canReply(getRunMeta(form.dataset.id) || {}))
+      ta.value = ''
+      ta.style.height = 'auto'
     })
   })
 }
@@ -112,11 +117,10 @@ function refreshPanel(id) {
     const head = $('.run-head', panel)
     head.outerHTML = headHtml(r, { compact })
     const form = $('.run-reply', panel)
-    const typed = $('textarea', form)?.value || ''
-    form.outerHTML = replyHtml(r)
-    const ta = $('.run-reply textarea', panel)
-    if (ta && !ta.disabled) ta.value = typed
-    bindReply(panel)
+    const ta = $('textarea', form)
+    ta.placeholder = replyHint(r)
+    ta.disabled = !(ACTIVE.has(r.status) || r.sessionId)
+    $('button', form).disabled = !canReply(r)
   })
 }
 

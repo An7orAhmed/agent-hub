@@ -89,3 +89,7 @@
 - [x] Side panel run status updates live on done, failed, stopped
 - [x] Left sidebar collapse toggle, saved across reloads
 - [x] Project side panel stays open until closed with X
+- [x] Background refresh keeps panel scroll and typed text (only header chips update while editing)
+- [x] Collapsed sidebar shows run count as a corner badge on the icon
+- [x] Run chat: reply box stays typeable while the agent works, only Send is disabled
+- [x] Run chat renders markdown in agent replies (public/md.js)

@@ -22,13 +22,18 @@ const procsOf = p => allProcs().filter(x => x.project === p.path)
 const latestFor = (p, cmdId) => procsOf(p).find(x => x.commandId === cmdId)
 
 function header(p) {
-  const g = p.git
   return `<div class="pp-head">
     ${typeBadge(p.types[0], 'lg')}
     <div class="col" style="flex:1;min-width:0"><b class="ellipsis" style="font-size:15px">${esc(p.name)}</b><span class="small muted ellipsis mono">${esc(p.path)}</span></div>
     <button class="btn icon" data-act="homeClose" title="Close">${icon('x')}</button>
   </div>
-  <div class="pp-sub chips">
+  ${subHtml(p)}
+  <div class="tabs pp-tabs">${TABS.map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}" title="${label}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
+}
+
+function subHtml(p) {
+  const g = p.git
+  return `<div class="pp-sub chips">
     ${p.types.map(t => `<span class="chip">${esc(t)}</span>`).join('')}
     ${(p.tools || []).filter(t => !p.types.includes(t.name)).map(t => `<span class="chip on" title="Detected from ${esc(t.via)}">${icon('wrench')}${esc(t.name)}</span>`).join('')}
     ${g?.branch ? `<span class="chip">${icon('branch')}${esc(g.branch)}${g.ahead ? ` ↑${g.ahead}` : ''}${g.behind ? ` ↓${g.behind}` : ''}</span>` : ''}
@@ -38,8 +43,7 @@ function header(p) {
     <button class="btn sm icon" data-act="ppOpenApp" data-app="vscode" title="VS Code">${icon('code')}</button>
     <button class="btn sm icon" data-act="ppOpenApp" data-app="finder" title="Finder">${icon('folder')}</button>
     <button class="btn sm icon" data-act="ppOpenApp" data-app="terminal" title="Terminal">${icon('terminal')}</button>
-  </div>
-  <div class="tabs pp-tabs">${TABS.map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}" title="${label}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
+  </div>`
 }
 
 function cmdRow(p, c) {
@@ -494,9 +498,23 @@ export function renderPanel(panel, p, { reload, soft = false } = {}) {
   state.ui.panelTab ||= 'run'
   const same = current === p.path && $('#ppbody', panel)
   current = p.path
-  if (soft && same && ['files', 'logs', 'ai'].includes(state.ui.panelTab)) return
+  if (soft && same) return softRender(panel, p)
   panel.innerHTML = `${header(p)}<div class="pp-body" id="ppbody"></div>`
   renderBody(p)
+}
+
+const editing = body => {
+  const el = document.activeElement
+  return (body.contains(el) && el.matches('input, textarea, select')) || $$('#ppaddcmd .input', body).some(i => i.value)
+}
+
+function softRender(panel, p) {
+  $('.pp-sub', panel).outerHTML = subHtml(p)
+  const body = $('#ppbody', panel)
+  if (!['run', 'git'].includes(state.ui.panelTab) || editing(body)) return
+  const scroll = body.scrollTop
+  renderBody(p)
+  body.scrollTop = scroll
 }
 
 const project = () => hooks.getData()?.projects.find(x => x.path === current)
