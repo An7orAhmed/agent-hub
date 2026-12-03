@@ -109,3 +109,4 @@
 - [x] Research & Study template: inbox, sources, notes by topic, flashcards, questions, glossary, INDEX.md, AGENTS.md rules for agents, study.json marker
 - [x] Study tab for research projects: progress ring, counts, one click AI actions (organize, find sources, summarize, flashcards, gaps, quiz), map, notes by topic, reader (lib/study.js)
 - [x] Fill screen button for the file editor drawer, Files tab editor and Study reader, Esc to exit
+- [x] Disk tab danger zone: delete project folder with typed name, trash by default or forever, refuses home level, Agent Hub data, running commands or runs

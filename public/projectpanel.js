@@ -553,6 +553,9 @@ async function diskTab(p, body) {
           <b class="small" style="min-width:64px;text-align:right">${bytes(i.size)}</b>
         </label>`).join('')}</div>
         <div class="row" style="margin-top:10px"><span class="small muted" id="ppcleansum"></span><span class="sp" style="flex:1"></span><button class="btn sm primary" id="ppcleanbtn">${icon('broom')}Clean</button></div>` : empty('check', 'Nothing to clean')}
+    </div>
+    <div class="pp-section"><div class="pp-title">Danger zone</div>
+      <div class="pp-danger">${icon('trash')}<div class="col" style="flex:1;min-width:0"><b>Delete project folder</b><span class="small muted">${bytes(d.total)} · whole folder</span></div><button class="btn sm danger" data-act="ppDeleteFolder" data-size="${d.total}">${icon('trash')}Delete</button></div>
     </div>`
   const sum = () => {
     const picked = $$('#ppclean input:checked', body).map(i => d.items.find(x => x.path === i.value))
@@ -970,4 +973,38 @@ document.addEventListener('keydown', e => {
   const fq = document.getElementById('ppfq')
   fq?.focus()
   fq?.select()
+})
+
+on('ppDeleteFolder', el => {
+  const p = project()
+  if (!p) return
+  const name = p.path.split('/').pop()
+  const nested = (hooks.getData()?.projects || []).filter(x => x.path.startsWith(p.path + '/')).length
+  const m = modal('Delete project folder', `
+    <div class="pp-danger" style="margin-bottom:12px">${icon('alert')}<div class="col" style="min-width:0"><b class="mono ellipsis">${esc(p.path)}</b><span class="small muted">${bytes(Number(el.dataset.size) || 0)}${nested ? ` · ${nested} nested project${nested > 1 ? 's' : ''}` : ''}</span></div></div>
+    <label class="row small" style="gap:8px;margin-bottom:12px"><input type="checkbox" id="delforever">Skip trash, delete forever</label>
+    <div class="field"><label>Type <b class="mono">${esc(name)}</b> to confirm</label><input class="input mono" id="delname" autocomplete="off" spellcheck="false"></div>`,
+  `<button class="btn danger" id="delok" disabled>${icon('trash')}<span id="dellabel">Move to trash</span></button>`)
+  const input = $('#delname', m)
+  const ok = $('#delok', m)
+  const forever = $('#delforever', m)
+  input.addEventListener('input', () => {
+    ok.disabled = input.value !== name
+  })
+  forever.addEventListener('change', () => {
+    $('#dellabel', m).textContent = forever.checked ? 'Delete forever' : 'Move to trash'
+  })
+  input.addEventListener('keydown', e => e.key === 'Enter' && !ok.disabled && ok.click())
+  input.focus()
+  ok.onclick = async () => {
+    ok.disabled = true
+    const out = await run(api('/api/workspace/delete', { method: 'POST', body: { project: p.path, confirm: input.value, forever: forever.checked } }), forever.checked ? 'Folder deleted' : 'Moved to trash, restore in Backups').catch(() => null)
+    if (!out) {
+      ok.disabled = false
+      return
+    }
+    closeLayer()
+    hooks.close()
+    await refresh()
+  }
 })

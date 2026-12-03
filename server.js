@@ -25,7 +25,7 @@ import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll
 import { burn } from './lib/burn.js'
 import { saveAttachment, rawAttachment, pruneAttachments } from './lib/attachments.js'
 import { listDir, readFile, rawFile, writeFile, searchFiles } from './lib/fsbrowse.js'
-import { scanProject, cleanProject } from './lib/projclean.js'
+import { scanProject, cleanProject, deleteProjectFolder } from './lib/projclean.js'
 import { scanCleaner, runCleaner } from './lib/cleaner.js'
 import { pickFolder } from './lib/platform.js'
 import { projectListeners, stopListener } from './lib/ports.js'
@@ -154,6 +154,7 @@ route('GET', '/api/workspace/scan', () => scanComputer())
 route('POST', '/api/workspace/import', ({ body }) => importProjects(body.paths))
 route('GET', '/api/workspace/disk', ({ query }) => scanProject(query.get('project')))
 route('POST', '/api/workspace/clean', ({ body }) => cleanProject(body.project, body.paths))
+route('POST', '/api/workspace/delete', ({ body }) => deleteProjectFolder(body.project, body))
 route('POST', '/api/pick-folder', () => pickFolder())
 route('GET', '/api/cleaner', () => scanCleaner())
 route('POST', '/api/cleaner', ({ body }) => runCleaner(body.ids))
