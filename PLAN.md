@@ -79,3 +79,10 @@ Home is a pan and zoom mindmap: the laptop in the center, projects around it, ru
 ## Phase 6: git and live status
 - `lib/git.js`: non interactive git (GIT_TERMINAL_PROMPT=0), one queue per repo, porcelain v2 status, branches, log, stash, actions, AI commit message via claude -p haiku
 - `lib/ports.js`: listening processes mapped to projects by working folder
+
+## Phase 7: diff viewer and merge resolver
+- `public/diffview.js`: full screen diff viewer. Commit list, file list, split or unified diff with syntax and inline change marks, wrap, lazy file render, j/k between files
+- Compare any two points: base (parent, branch, tag, any commit) and target (uncommitted, branch, any commit). Shift click or the target button on a commit sets the base
+- Merge from the Git tab with a Preview (diff from merge base), conflict banner with Abort and Continue
+- Visual resolver: ours and theirs side by side per conflict, pick ours, theirs, both, base, or edit the result, then save and stage
+- `lib/git.js`: `history`, `compare`, `compareFile`, `mergeBase`, `opState`, `conflict`, `resolveFile`, `mergeAction`

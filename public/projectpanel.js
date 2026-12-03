@@ -7,6 +7,7 @@ import { typeBadge } from './types.js'
 import { createEditor, askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach } from './attach.js'
 import { md } from './md.js'
+import { openDiffView, openResolver } from './diffview.js'
 
 const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['git', 'branch', 'Git'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
 const STUDY_TAB = ['study', 'book', 'Study']
@@ -442,7 +443,7 @@ function gitFile(f, staged) {
   return `<div class="item gfile ${sel ? 'on' : ''}" data-act="ppGitDiff" data-path="${esc(f.path)}" data-staged="${staged ? 1 : 0}">
     <span class="chip ${cls}" title="${title}" style="min-width:24px;justify-content:center">${letter}</span>
     <span class="mono ellipsis" style="flex:1" title="${esc(f.from ? `${f.from} → ${f.path}` : f.path)}">${esc(f.path)}</span>
-    ${staged ? `<button class="btn sm icon play" data-act="ppGit" data-op="unstage" data-path="${esc(f.path)}" title="Unstage">−</button>`
+    ${f.conflict ? `<button class="btn sm play warn" data-act="ppResolve" data-path="${esc(f.path)}" title="Resolve conflict">${icon('merge')}Resolve</button>` : staged ? `<button class="btn sm icon play" data-act="ppGit" data-op="unstage" data-path="${esc(f.path)}" title="Unstage">−</button>`
       : `<button class="btn sm icon play danger" data-act="ppGit" data-op="discard" data-path="${esc(f.path)}" title="Discard changes">${icon('restore')}</button><button class="btn sm icon play" data-act="ppGit" data-op="stage" data-path="${esc(f.path)}" title="Stage">+</button>`}
   </div>`
 }
@@ -475,6 +476,8 @@ async function gitTab(p, body) {
         ${remote.length ? `<optgroup label="Remote">${remote.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</optgroup>` : ''}
       </select>
       <button class="btn sm icon" data-act="ppGitBranch" title="New branch">${icon('plus')}</button>
+      ${g.branch && !g.op && g.branches.length > 1 ? `<button class="btn sm icon" data-act="ppGitMerge" title="Merge a branch into ${esc(g.branch)}">${icon('merge')}</button>` : ''}
+      <button class="btn sm icon" data-act="ppDiffView" title="Diff viewer">${icon('diff')}</button>
       ${g.branch && local.length > 1 ? `<button class="btn sm icon" data-act="ppGitDelBranch" title="Delete a branch">${icon('trash')}</button>` : ''}
     </div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
@@ -486,6 +489,12 @@ async function gitTab(p, body) {
       ${diverged ? `<button class="btn sm warn" data-act="ppGit" data-op="pull-rebase" title="Rebase your commits on top">${icon('in')}Rebase</button>` : ''}
       <button class="btn sm ${g.ahead || !g.upstream ? 'primary' : ''}" data-act="ppGit" data-op="push" title="Push">${icon('out')}Push</button>` : ''}
     </div>
+    ${g.op ? `<div class="pp-section git-op">
+      <div class="row" style="gap:8px;flex-wrap:wrap">${icon('merge')}<b style="text-transform:capitalize">${esc(g.op.op)}</b><span class="small muted ellipsis" style="flex:1;min-width:120px">${esc(g.op.theirs)} → ${esc(g.op.ours)}</span>
+        <span class="chip ${g.conflicts.length ? 'bad' : 'ok'}">${g.conflicts.length ? `${g.conflicts.length} conflict${g.conflicts.length === 1 ? '' : 's'}` : 'All resolved'}</span></div>
+      ${g.conflicts.length ? `<div class="list" style="margin-top:8px">${g.conflicts.map(f => `<div class="item gfile" data-act="ppResolve" data-path="${esc(f.path)}"><span class="chip bad" style="min-width:24px;justify-content:center">U</span><span class="mono ellipsis" style="flex:1">${esc(f.path)}</span><span class="btn sm warn">${icon('merge')}Resolve</span></div>`).join('')}</div>` : ''}
+      <div class="row" style="gap:6px;margin-top:8px;justify-content:flex-end"><button class="btn sm danger" data-act="ppMergeOp" data-op="abort">${icon('x')}Abort</button><button class="btn sm primary" data-act="ppMergeOp" data-op="continue" ${g.conflicts.length ? 'disabled' : ''}>${icon('check')}Continue</button></div>
+    </div>` : ''}
     <div class="pp-section">
       <textarea id="gmsg" class="mono" rows="3" placeholder="Commit message">${esc(msg)}</textarea>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
@@ -501,8 +510,8 @@ async function gitTab(p, body) {
       ${g.changes.length ? `<div class="list">${g.changes.map(f => gitFile(f, false)).join('')}</div>` : '<div class="small muted">Working tree clean</div>'}</div>
     ${g.stashes.length ? `<div class="pp-section"><div class="pp-title row">Stash · ${g.stashes.length}<span class="sp" style="flex:1"></span><button class="btn sm" data-act="ppGit" data-op="unstash">${icon('restore')}Pop latest</button></div>${g.stashes.slice(0, 5).map(s => `<div class="small muted ellipsis">${esc(s.ref)} · ${esc(s.subject)}</div>`).join('')}</div>` : ''}
     <div id="gdiff"></div>
-    <div class="pp-section"><div class="pp-title">History</div><div class="list">${g.log.map(c => `
-      <div class="item" style="cursor:default;align-items:flex-start" title="${esc(c.hash)}">
+    <div class="pp-section"><div class="pp-title row">History<span class="sp" style="flex:1"></span>${g.log.length ? `<button class="btn sm" data-act="ppDiffView">${icon('diff')}Browse</button>` : ''}</div><div class="list">${g.log.map(c => `
+      <div class="item" style="align-items:flex-start" title="${esc(c.hash)}" data-act="ppDiffView" data-to="${esc(c.hash)}">
         <span class="mono small muted">${esc(c.short)}</span>
         <div class="col" style="flex:1;min-width:0"><span class="ellipsis">${esc(c.subject)}</span><span class="small muted">${esc(c.author)} · ${ago(c.time)}</span></div>
         <div class="chips" style="justify-content:flex-end">${c.refs.slice(0, 3).map(r => `<span class="chip ${r.startsWith('HEAD') ? 'on' : ''}">${esc(r.replace('HEAD -> ', ''))}</span>`).join('')}</div>
@@ -526,7 +535,7 @@ async function gitTab(p, body) {
 async function showDiff(p, file, staged) {
   const el = document.getElementById('gdiff')
   if (!el) return
-  el.innerHTML = `<div class="pp-section"><div class="pp-title row"><span class="mono ellipsis" style="text-transform:none;letter-spacing:0">${esc(file)}</span><span class="sp" style="flex:1"></span><button class="btn sm icon" data-act="ppGitDiffClose" title="Close">${icon('x')}</button></div>${loading()}</div>`
+  el.innerHTML = `<div class="pp-section"><div class="pp-title row"><span class="mono ellipsis" style="text-transform:none;letter-spacing:0">${esc(file)}</span><span class="sp" style="flex:1"></span><button class="btn sm icon" data-act="ppDiffView" data-file="${esc(file)}" title="Open in diff viewer">${icon('expand')}</button><button class="btn sm icon" data-act="ppGitDiffClose" title="Close">${icon('x')}</button></div>${loading()}</div>`
   const d = await api(`/api/git/diff?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(file)}&staged=${staged ? 1 : 0}`).catch(e => ({ diff: '', error: e.message }))
   const box = el.querySelector('.pp-section')
   if (!box) return
@@ -776,6 +785,46 @@ on('ppGitDiffClose', () => {
   $$('.gfile').forEach(f => f.classList.remove('on'))
   const el = document.getElementById('gdiff')
   if (el) el.innerHTML = ''
+})
+on('ppDiffView', el => {
+  const p = project()
+  if (!p) return
+  openDiffView(p.path, { to: el.dataset.to || 'WORKTREE', file: el.dataset.file || null, name: p.name })
+})
+on('ppResolve', el => {
+  const p = project()
+  if (!p) return
+  openResolver(p.path, el.dataset.path, { onDone: () => renderBody(p) })
+})
+on('ppMergeOp', async el => {
+  const p = project()
+  const op = el.dataset.op
+  if (op === 'abort' && !await confirmBox('Abort', 'Stop and go back to how things were before? Your conflict fixes are lost.', 'Abort')) return
+  const out = await gitBusy(el, '', () => run(api(`/api/git/merge/${op}`, { method: 'POST', body: { project: p.path } }), op === 'abort' ? 'Aborted' : 'Continued'))
+  if (out?.state) toast(`Still ${out.state.op}, more steps left`)
+  renderBody(p)
+  refresh()
+})
+on('ppGitMerge', async () => {
+  const p = project()
+  const g = await api(`/api/git?project=${encodeURIComponent(p.path)}`)
+  const others = g.branches.filter(b => !b.current && !(b.remote && g.branches.some(l => !l.remote && b.name.endsWith(`/${l.name}`) && l.current)))
+  if (!others.length) return toast('No other branches', 'bad')
+  const m = modal(`Merge into ${g.branch}`, `<div class="field"><label>${icon('branch')} From</label><select id="mbname">${others.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div><label class="small row" style="gap:6px"><input type="checkbox" id="mbnoff">Always make a merge commit</label>`, `<button class="btn" id="mbpeek">${icon('diff')}Preview</button><button class="btn primary" id="ok">${icon('merge')}Merge</button>`)
+  $('#mbpeek', m).onclick = async () => {
+    const to = $('#mbname', m).value
+    const base = await api(`/api/git/mergebase?project=${encodeURIComponent(p.path)}&a=${encodeURIComponent(g.branch)}&b=${encodeURIComponent(to)}`).catch(() => ({}))
+    closeLayer()
+    openDiffView(p.path, { from: base.hash || g.branch, to, name: p.name })
+  }
+  $('#ok', m).onclick = async () => {
+    const out = await run(api('/api/git/merge/merge', { method: 'POST', body: { project: p.path, branch: $('#mbname', m).value, noff: $('#mbnoff', m).checked } })).catch(() => null)
+    if (!out) return
+    closeLayer()
+    toast(out.conflicts ? 'Conflicts to resolve' : 'Merged', out.conflicts ? 'bad' : 'ok')
+    renderBody(p)
+    refresh()
+  }
 })
 on('ppGitAi', async el => {
   const p = project()

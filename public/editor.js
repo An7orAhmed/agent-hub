@@ -88,7 +88,7 @@ function grammar(lang) {
   return g
 }
 
-function tokens(text, lang) {
+export function tokens(text, lang) {
   if (!lang || !LANGS[lang] || text.length > MAX_HIGHLIGHT) return [[null, text]]
   const g = grammar(lang)
   const out = []

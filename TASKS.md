@@ -110,3 +110,10 @@
 - [x] Study tab for research projects: progress ring, counts, one click AI actions (organize, find sources, summarize, flashcards, gaps, quiz), map, notes by topic, reader (lib/study.js)
 - [x] Fill screen button for the file editor drawer, Files tab editor and Study reader, Esc to exit
 - [x] Disk tab danger zone: delete project folder with typed name, trash by default or forever, refuses home level, Agent Hub data, running commands or runs
+
+## Phase 7: diff viewer and merge resolver
+- [x] Full screen diff viewer with split and unified modes
+- [x] Commit compare with base and target pickers
+- [x] Merge a branch with preview, abort, continue
+- [x] Visual conflict resolver with save and stage
+- [x] Browser check on a demo repo with real conflicts
