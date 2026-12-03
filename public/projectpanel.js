@@ -168,8 +168,21 @@ async function logsTab(p, body) {
   })
 }
 
+const runChipClass = r => ACTIVE.has(r.status) ? 'on' : r.status === 'done' ? 'ok' : r.status === 'failed' ? 'bad' : ''
+
+const runItemHtml = r => `<a class="item" href="#" data-act="runOpen" data-id="${r.id}">${dot(r.agent)}<span class="ellipsis" style="flex:1">${esc(r.title)}</span>${r.cost ? `<span class="small muted">${usd(r.cost)}</span>` : ''}<span class="chip ${runChipClass(r)}">${esc(r.status)}</span></a>`
+
+function projectRunsHtml(p) {
+  const runs = allRuns().filter(r => r.project === p.path).slice(0, 12)
+  return runs.length ? `<div class="list">${runs.map(runItemHtml).join('')}</div>` : '<div class="small muted">No runs yet</div>'
+}
+
+function activeRunsHtml() {
+  const runs = allRuns().filter(r => ACTIVE.has(r.status))
+  return runs.length ? `<div class="list">${runs.map(runItemHtml).join('')}</div>` : '<div class="small muted">None</div>'
+}
+
 async function aiTab(p, body) {
-  const runs = allRuns().filter(r => r.project === p.path)
   const opts = await api('/api/runs/options').catch(() => null)
   const sessions = (await api('/api/sessions').catch(() => [])).filter(s => s.project && s.project.replace(/^\/Users\/[^/]+/, '~') === p.path).slice(0, 8)
   if (current !== p.path || state.ui.panelTab !== 'ai') return
@@ -189,8 +202,7 @@ async function aiTab(p, body) {
         <button class="btn sm primary">${icon('play')}Start</button>
       </div>
     </form>
-    <div class="pp-section"><div class="pp-title">Runs</div>${runs.length ? `<div class="list">${runs.slice(0, 12).map(r => `
-      <a class="item" href="#" data-act="runOpen" data-id="${r.id}">${dot(r.agent)}<span class="ellipsis" style="flex:1">${esc(r.title)}</span>${r.cost ? `<span class="small muted">${usd(r.cost)}</span>` : ''}<span class="chip ${ACTIVE.has(r.status) ? 'on' : r.status === 'done' ? 'ok' : r.status === 'failed' ? 'bad' : ''}">${esc(r.status)}</span></a>`).join('')}</div>` : '<div class="small muted">No runs yet</div>'}</div>
+    <div class="pp-section"><div class="pp-title">Runs</div><div id="pprunlist">${projectRunsHtml(p)}</div></div>
     ${sessions.length ? `<div class="pp-section"><div class="pp-title">Sessions</div><div class="list">${sessions.map(s => `
       <div class="item" data-act="continueSession" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(p.path)}">${dot(s.agent)}<span class="ellipsis" style="flex:1">${esc(s.title || s.firstPrompt || 'Session')}</span><span class="small muted">${ago(s.end)}</span>${icon('play', 'muted')}</div>`).join('')}</div></div>` : ''}`
   const form = $('#ppai', body)
@@ -457,7 +469,6 @@ function laptopPanel(panel) {
   const s = getSystem()
   const procs = allProcs().filter(x => x.status === 'running')
   const ext = allExternal()
-  const runs = allRuns().filter(r => ACTIVE.has(r.status))
   panel.innerHTML = `<div class="pp-head"><div class="laptop">${icon('laptop')}</div><div class="col" style="flex:1"><b style="font-size:15px">${esc(s?.name || 'My PC')}</b><span class="small muted">${esc(s?.os || '')}${s?.model ? ` · ${esc(s.model)}` : ''}</span></div><button class="btn icon" data-act="homeClose">${icon('x')}</button></div>
     <div class="pp-body">
       ${s ? `<div class="kpis" style="grid-template-columns:repeat(2,1fr)">
@@ -467,7 +478,7 @@ function laptopPanel(panel) {
         ${s.battery ? `<div class="tile"><div class="k">${icon('zap')}Battery</div><div class="v">${Math.round(s.battery.pct * 100)}%</div><div class="s">${s.battery.charging ? 'charging' : 'on battery'}</div></div>` : ''}
       </div>` : ''}
       <div class="pp-section"><div class="pp-title">Running servers</div>${ext.map(x => extRow(x, true)).join('')}${procs.length || ext.length ? procs.map(x => `<div class="pp-cmd running"><div class="col" style="flex:1;min-width:0"><b class="ellipsis">${esc(x.name)} · ${esc(x.label)}</b>${x.urls[0] ? `<a class="small" href="${esc(x.urls[0])}" target="_blank" rel="noopener">${esc(x.urls[0])}</a>` : ''}</div><button class="btn sm danger" data-act="ppStop" data-proc="${x.id}">${icon('stop')}</button></div>`).join('') : '<div class="small muted">None</div>'}</div>
-      <div class="pp-section"><div class="pp-title">Agents working</div>${runs.length ? `<div class="list">${runs.map(r => `<a class="item" href="#" data-act="runOpen" data-id="${r.id}">${dot(r.agent)}<span class="ellipsis" style="flex:1">${esc(r.title)}</span><span class="chip on">${esc(r.status)}</span></a>`).join('')}</div>` : '<div class="small muted">None</div>'}</div>
+      <div class="pp-section"><div class="pp-title">Agents working</div><div id="ppagents">${activeRunsHtml()}</div></div>
       <div class="pp-section"><div class="pp-title">Projects on this PC</div><div id="autoscan"><button class="btn sm primary" data-act="ppAutoScan">${icon('search')}Auto scan</button></div></div>
       <div class="pp-section"><div class="pp-title">Free up space</div><div id="freespace"><button class="btn sm primary" data-act="ppFreeScan">${icon('broom')}Scan caches and temp files</button></div></div>
       <div class="pp-section row" style="gap:8px"><button class="btn sm primary" data-act="runNew">${icon('play')}New run</button><button class="btn sm" data-act="homeAdd">${icon('plus')}Add project</button></div>
@@ -753,8 +764,15 @@ subscribe('proc.update', ({ proc }) => {
   }
 })
 
-subscribe('run.update', ({ run: r }) => {
+function refreshRunLists() {
+  const agents = document.getElementById('ppagents')
+  if (agents) agents.innerHTML = activeRunsHtml()
+  const list = document.getElementById('pprunlist')
   const p = project()
-  if (p && r.project === p.path && state.ui.panelTab === 'ai' && !document.activeElement?.closest('#ppai')) renderBody(p)
-})
+  if (list && p) list.innerHTML = projectRunsHtml(p)
+}
+
+subscribe('run.update', refreshRunLists)
+subscribe('run.delete', refreshRunLists)
+subscribe('hello', refreshRunLists)
 
