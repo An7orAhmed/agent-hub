@@ -518,7 +518,7 @@ pages.home = async main => {
       render()
     },
     onTap: id => {
-      if (!id) return closePanel()
+      if (!id) return
       if (id === 'center') return openPanel(null)
       if (id.startsWith('g:')) return toggleGroup(id)
       if (id.startsWith('p:')) return openPanel(id.slice(2))

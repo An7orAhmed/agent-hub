@@ -613,6 +613,11 @@ on('memDelete', async el => {
   route()
 })
 on('close', () => closeLayer())
+on('toggleSide', () => {
+  const next = document.documentElement.dataset.side === 'closed' ? 'open' : 'closed'
+  document.documentElement.dataset.side = next
+  localStorage.setItem('side', next)
+})
 on('agentTab', el => {
   state.ui.agentTab = el.dataset.tab
   route()

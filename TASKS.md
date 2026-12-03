@@ -87,3 +87,5 @@
 
 ## Fixes
 - [x] Side panel run status updates live on done, failed, stopped
+- [x] Left sidebar collapse toggle, saved across reloads
+- [x] Project side panel stays open until closed with X
