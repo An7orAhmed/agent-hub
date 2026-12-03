@@ -4,6 +4,7 @@ import { on, state, dot, agentName } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
 import { openNewRun, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
+import { createEditor, askPrompt } from './editor.js'
 
 const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['git', 'branch', 'Git'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
 const RISK = { safe: ['ok', 'Safe'], redownload: ['', 'Re-download'], caution: ['bad', 'Careful'] }
@@ -12,6 +13,7 @@ const GROUPS = [['serve', 'Serve'], ['task', 'Tasks'], ['setup', 'Setup']]
 let hooks = {}
 let current = null
 let devicesCache = null
+let fileEditor = null
 
 export const panelOn = h => {
   hooks = h
@@ -118,20 +120,22 @@ async function fileView(p, rel, body, crumbHtml) {
   if (f.error) return (body.innerHTML = crumbHtml + bar + empty('alert', f.error))
   if (f.image) return (body.innerHTML = crumbHtml + bar + `<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
   if (f.binary || f.tooLarge) return (body.innerHTML = crumbHtml + bar + empty('file', f.binary ? 'Binary file' : 'File too large'))
-  body.innerHTML = crumbHtml + bar + '<textarea class="pp-editor" spellcheck="false"></textarea>'
-  const ta = $('.pp-editor', body)
+  body.innerHTML = crumbHtml + bar + '<div class="pp-editor"></div>'
   const save = $('#ppsave', body)
+  const ask = $('[data-act="ppAskFile"]', body)
+  fileEditor = createEditor($('.pp-editor', body), {
+    value: f.content,
+    path: rel,
+    onSelect: sel => {
+      ask.innerHTML = `${icon('sparkles')}Ask AI${sel ? ` · L${sel.from}${sel.to > sel.from ? `-${sel.to}` : ''}` : ''}`
+    }
+  })
+  const ta = fileEditor.input
   let original = f.content
-  ta.value = f.content
   ta.addEventListener('input', () => {
     save.disabled = ta.value === original
   })
   ta.addEventListener('keydown', e => {
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end')
-      save.disabled = false
-    }
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault()
       save.click()
@@ -735,7 +739,10 @@ on('ppFileClose', async () => {
 })
 on('ppAskFile', el => {
   const p = project()
-  state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: `In ${el.dataset.path}: ` }
+  const sel = fileEditor?.input.isConnected ? fileEditor.selection() : null
+  const prev = (state.ui.ppDraft?.[p.path] || '').trimEnd()
+  const ask = askPrompt(el.dataset.path, sel)
+  state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: prev ? `${prev}\n\n${ask}` : ask }
   state.ui.panelTab = 'ai'
   $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'ai'))
   renderBody(p)

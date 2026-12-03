@@ -3,6 +3,7 @@ import { $, $$, esc, api, fmt, usd, ago, shortPath, toast, run, modal, drawer, c
 import { on, state, agentName, dot } from './shared.js'
 import { subscribe, getRunMeta, ACTIVE, markRead } from './live.js'
 import { md } from './md.js'
+import { askPrompt } from './editor.js'
 
 export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
@@ -339,6 +340,13 @@ const FOLLOW_PROMPT = (text, file) => `Follow up on this item:\n${text}\n\nThe c
 on('runTask', el => openNewRun({ project: el.dataset.project, prompt: TASK_PROMPT(el.dataset.text, el.dataset.project), source: { kind: 'task', label: el.dataset.text } }))
 on('runFollowup', el => openNewRun({ project: el.dataset.project, prompt: FOLLOW_PROMPT(el.dataset.text, el.dataset.file), source: { kind: 'followup', label: el.dataset.text, file: el.dataset.file } }))
 on('runProject', el => openNewRun({ project: el.dataset.project }))
+on('askLines', el => {
+  const box = el.closest('.drawer')
+  const sel = box?.editor?.selection()
+  const dirty = box?.querySelector('#save') && !box.querySelector('#save').disabled
+  if (dirty && !window.confirm('Discard unsaved changes?')) return
+  openNewRun({ prompt: askPrompt(el.dataset.path, sel) })
+})
 on('runLog', el => openNewRun({ project: el.dataset.project, prompt: `Continue the work recorded in ${el.dataset.file}. Read it first, then do the open follow-ups.`, source: { kind: 'log', label: el.dataset.title, file: el.dataset.file } }))
 on('continueSession', el => {
   const { agent, id, project, sid } = el.dataset

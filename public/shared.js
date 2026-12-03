@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { createEditor } from './editor.js'
 import { $, $$, esc, api, bytes, ago, toast, run, drawer, loading, empty, debounce } from './core.js'
 export const PAGES = [
   { id: 'home', label: 'Home', icon: 'laptop' },
@@ -100,11 +101,12 @@ export async function openFile(path, { readonly = false, title, deletable = fals
       ${isJson ? '<span class="chip" id="valid"></span>' : ''}
       ${readonly ? `<span class="chip">${icon('eye')}Read only</span>` : ''}
       <div class="sp" style="flex:1"></div>
+      <button class="btn sm" id="askai" data-act="askLines" data-path="${esc(file.path)}" title="Ask AI about selected lines">${icon('sparkles')}<span class="hide-sm">Ask AI</span></button>
       <button class="btn sm" id="wrap" title="Wrap lines">${icon('wrap')}<span class="hide-sm">Wrap</span></button>
       ${deletable ? `<button class="btn sm icon danger" data-act="memDelete" data-path="${esc(path)}" title="Delete">${icon('trash')}</button>` : ''}
       ${readonly ? '' : `<button class="btn primary sm" id="save" disabled>${icon('save')}Save</button>`}
     </div>
-    <textarea id="code" spellcheck="false" ${readonly ? 'readonly' : ''}></textarea>
+    <div id="codebox" class="col" style="flex:1;min-height:0"></div>
   </div>`
   const d = drawer(title || path.split('/').pop(), body, {
     sub: esc(file.path),
@@ -114,23 +116,33 @@ export async function openFile(path, { readonly = false, title, deletable = fals
       return dirty ? window.confirm('Discard changes?') : true
     }
   })
-  const code = $('#code', d)
+  const askBtn = $('#askai', d)
+  const editor = createEditor($('#codebox', d), {
+    value: file.content,
+    path: file.path,
+    readonly,
+    onSelect: sel => {
+      askBtn.lastElementChild.textContent = `Ask AI${sel ? ` · L${sel.from}${sel.to > sel.from ? `-${sel.to}` : ''}` : ''}`
+    }
+  })
+  d.editor = editor
+  const code = editor.input
+  code.id = 'code'
   const save = $('#save', d)
   const wrapBtn = $('#wrap', d)
   const setWrap = on => {
-    code.classList.toggle('wrap', on)
+    editor.setWrap(on)
     wrapBtn.classList.toggle('on', on)
   }
   const kind = PROSE.test(path) ? 'prose' : 'code'
   setWrap(wrapPref(kind) ? wrapPref(kind) === 'on' : kind === 'prose')
   wrapBtn.onclick = () => {
-    const on = !code.classList.contains('wrap')
+    const on = !wrapBtn.classList.contains('on')
     setWrap(on)
     try {
       localStorage.setItem(`hub.wrap.${kind}`, on ? 'on' : 'off')
     } catch {}
   }
-  code.value = file.content
   const check = () => {
     if (save) save.disabled = code.value === original
     const v = $('#valid', d)
@@ -147,11 +159,6 @@ export async function openFile(path, { readonly = false, title, deletable = fals
   check()
   code.addEventListener('input', check)
   code.addEventListener('keydown', e => {
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end')
-      check()
-    }
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault()
       save?.click()

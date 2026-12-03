@@ -18,7 +18,7 @@ const pending = new Map()
 const tracked = el => el.isConnected
   && (el.tagName === 'TEXTAREA' || TEXT_TYPES.has((el.getAttribute('type') || '').toLowerCase()))
   && !el.readOnly
-  && !el.closest('[data-nodraft], .pp-editor')
+  && !el.closest('[data-nodraft], .pp-editor, .ce')
 
 function scopeOf(el) {
   const run = el.closest('[data-run]')?.dataset.run || el.closest('.run-reply')?.dataset.id
