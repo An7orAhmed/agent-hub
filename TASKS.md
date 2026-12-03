@@ -103,3 +103,5 @@
 - [x] Skills list skips hidden folders like .trash
 - [x] Toasts bottom center with deeper shadow
 - [x] Attach files or images to chat (button, paste, drag and drop) in run reply, project AI tab and New run; Claude gets --add-dir, Codex gets --image (lib/attachments.js, public/attach.js)
+- [x] Settings page: sound on or off, volume, test, system popup with permission, notify on done failed stopped, from runs or tasks, toast stack, auto dismiss and delay, max shown (public/prefs.js, public/settingspage.js)
+- [x] Toasts stack into a deck, expand on hover, close button, pause dismiss while hovered

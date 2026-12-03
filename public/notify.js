@@ -2,15 +2,25 @@ import { toast, shortPath } from './core.js'
 import { subscribe, ACTIVE } from './live.js'
 import { agentName } from './shared.js'
 import { openRunDrawer } from './runs.js'
+import { prefs } from './prefs.js'
 
-const FINAL = { done: ['Done', 'ok'], failed: ['Failed', 'bad'] }
+const FINAL = { done: ['Done', 'ok', 'onDone'], failed: ['Failed', 'bad', 'onFailed'], stopped: ['Stopped', 'bad', 'onStopped'] }
 const last = new Map()
 let audio = null
 
-function unlock() {
+function unlockAudio() {
   audio ||= new (window.AudioContext || window.webkitAudioContext)()
   if (audio.state === 'suspended') audio.resume()
-  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
+}
+
+function unlock() {
+  unlockAudio()
+  if (prefs().system && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission()
+}
+
+export function askPermission() {
+  if (!('Notification' in window)) return Promise.resolve('unsupported')
+  return Notification.requestPermission()
 }
 document.addEventListener('pointerdown', unlock, { once: true, capture: true })
 document.addEventListener('keydown', unlock, { once: true, capture: true })
@@ -21,14 +31,15 @@ function tone(freq, start, length, gain) {
   osc.type = 'sine'
   osc.frequency.setValueAtTime(freq, start)
   amp.gain.setValueAtTime(0.0001, start)
-  amp.gain.exponentialRampToValueAtTime(gain, start + 0.008)
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain * prefs().volume * 1.6), start + 0.008)
   amp.gain.exponentialRampToValueAtTime(0.0001, start + length)
   osc.connect(amp).connect(audio.destination)
   osc.start(start)
   osc.stop(start + length + 0.05)
 }
 
-function tung(ok) {
+export function tung(ok = true) {
+  unlockAudio()
   if (!audio || audio.state !== 'running') return
   const t = audio.currentTime
   const base = ok ? 880 : 392
@@ -39,10 +50,12 @@ function tung(ok) {
 }
 
 function notify(id, title, body, status, open) {
-  const [label, kind] = FINAL[status]
-  tung(kind === 'ok')
+  const [label, kind, pref] = FINAL[status]
+  const p = prefs()
+  if (!p[pref]) return
+  if (p.sound) tung(status === 'done')
   const away = document.hidden || !document.hasFocus()
-  if (away && 'Notification' in window && Notification.permission === 'granted') {
+  if (away && p.system && 'Notification' in window && Notification.permission === 'granted') {
     const n = new Notification(`${label} · ${title}`, { body, tag: id, icon: '/favicon.svg' })
     n.onclick = () => {
       window.focus()
@@ -66,10 +79,12 @@ subscribe('hello', ({ runs, procs }) => {
 })
 
 subscribe('run.update', ({ run: r }) => track(r.id, r.status, () => {
+  if (!prefs().fromRuns) return
   notify(r.id, r.title, `${agentName(r.agent)} · ${shortPath(r.project)}`, r.status, () => openRunDrawer(r.id))
 }))
 
 subscribe('proc.update', ({ proc: p }) => track(p.id, p.status, () => {
+  if (!prefs().fromTasks) return
   notify(p.id, `${p.name} · ${p.label}`, p.cmd, p.status, () => {
     location.hash = '#/home'
   })

@@ -10,7 +10,8 @@ export const PAGES = [
   { id: 'skills', label: 'Skills', icon: 'sparkles' },
   { id: 'sessions', label: 'History', icon: 'history' },
   { id: 'insights', label: 'Insights', icon: 'pulse' },
-  { id: 'backups', label: 'Backups', icon: 'archive' }
+  { id: 'backups', label: 'Backups', icon: 'archive' },
+  { id: 'settings', label: 'Settings', icon: 'settings' }
 ]
 
 export const MODE_LABELS = { off: 'Off', lite: 'Lite', full: 'Full', ultra: 'Ultra', 'wenyan-lite': '文 Lite', wenyan: '文', 'wenyan-ultra': '文 Ultra' }

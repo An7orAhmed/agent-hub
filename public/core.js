@@ -1,3 +1,4 @@
+import { prefs } from './prefs.js'
 import { icon } from './icons.js'
 
 export const $ = (sel, root = document) => root.querySelector(sel)
@@ -58,12 +59,37 @@ export function ago(ts) {
 
 export const shortPath = p => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 
+function layoutToasts(box) {
+  const list = [...box.children].filter(t => !t.classList.contains('out'))
+  list.forEach((t, i) => t.style.setProperty('--i', list.length - 1 - i))
+  box.classList.toggle('stacked', prefs().stack && list.length > 1)
+}
+
+function dismiss(el) {
+  if (el.classList.contains('out')) return
+  el.classList.add('out')
+  setTimeout(() => {
+    const box = el.parentElement
+    el.remove()
+    if (box) layoutToasts(box)
+  }, 180)
+}
+
 export function toast(text, kind = 'ok') {
+  const p = prefs()
+  const box = $('#toasts')
   const el = document.createElement('div')
   el.className = `toast ${kind}`
-  el.innerHTML = `${icon(kind === 'ok' ? 'check' : 'alert')}<span>${esc(text)}</span>`
-  $('#toasts').append(el)
-  setTimeout(() => el.remove(), kind === 'ok' ? 2600 : 5000)
+  el.innerHTML = `${icon(kind === 'ok' ? 'check' : 'alert')}<span>${esc(text)}</span><button class="toast-x" title="Dismiss">${icon('x')}</button>`
+  el.querySelector('.toast-x').onclick = () => dismiss(el)
+  box.append(el)
+  const live = [...box.children].filter(t => !t.classList.contains('out'))
+  live.slice(0, Math.max(0, live.length - p.maxToasts)).forEach(dismiss)
+  layoutToasts(box)
+  if (!p.autoDismiss) return
+  const ms = p.dismissSeconds * 1000 * (kind === 'ok' ? 1 : 1.6)
+  const later = () => setTimeout(() => (box.matches(':hover') ? later() : dismiss(el)), ms)
+  later()
 }
 
 export async function run(promise, okText) {
