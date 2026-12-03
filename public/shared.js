@@ -101,6 +101,24 @@ const wrapPref = kind => {
   }
 }
 
+export const wrapBtn = () => `<button class="btn sm wrap-btn" data-wrap title="Wrap lines">${icon('wrap')}<span class="hide-sm">Wrap</span></button>`
+
+export function bindWrap(btn, editor, path) {
+  const kind = PROSE.test(path) ? 'prose' : 'code'
+  const set = on => {
+    editor.setWrap(on)
+    btn.classList.toggle('on', on)
+  }
+  set(wrapPref(kind) ? wrapPref(kind) === 'on' : kind === 'prose')
+  btn.onclick = () => {
+    const on = !btn.classList.contains('on')
+    set(on)
+    try {
+      localStorage.setItem(`hub.wrap.${kind}`, on ? 'on' : 'off')
+    } catch {}
+  }
+}
+
 export async function openFile(path, { readonly = false, title, deletable = false } = {}) {
   drawer(title || path.split('/').pop(), loading(), { sub: esc(path), docked: true })
   let file
@@ -119,7 +137,7 @@ export async function openFile(path, { readonly = false, title, deletable = fals
       ${readonly ? `<span class="chip">${icon('eye')}Read only</span>` : ''}
       <div class="sp" style="flex:1"></div>
       <button class="btn sm" id="askai" data-act="askLines" data-path="${esc(file.path)}" title="Ask AI about selected lines">${icon('sparkles')}<span class="hide-sm">Ask AI</span></button>
-      <button class="btn sm" id="wrap" title="Wrap lines">${icon('wrap')}<span class="hide-sm">Wrap</span></button>
+      ${wrapBtn().replace('data-wrap', 'id="wrap" data-wrap')}
       ${deletable ? `<button class="btn sm icon danger" data-act="memDelete" data-path="${esc(path)}" title="Delete">${icon('trash')}</button>` : ''}
       ${readonly ? '' : `<button class="btn primary sm" id="save" disabled>${icon('save')}Save</button>`}
       ${fullBtn()}
@@ -147,20 +165,7 @@ export async function openFile(path, { readonly = false, title, deletable = fals
   const code = editor.input
   code.id = 'code'
   const save = $('#save', d)
-  const wrapBtn = $('#wrap', d)
-  const setWrap = on => {
-    editor.setWrap(on)
-    wrapBtn.classList.toggle('on', on)
-  }
-  const kind = PROSE.test(path) ? 'prose' : 'code'
-  setWrap(wrapPref(kind) ? wrapPref(kind) === 'on' : kind === 'prose')
-  wrapBtn.onclick = () => {
-    const on = !wrapBtn.classList.contains('on')
-    setWrap(on)
-    try {
-      localStorage.setItem(`hub.wrap.${kind}`, on ? 'on' : 'off')
-    } catch {}
-  }
+  bindWrap($('#wrap', d), editor, path)
   const check = () => {
     if (save) save.disabled = code.value === original
     const v = $('#valid', d)

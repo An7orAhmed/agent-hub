@@ -1,6 +1,6 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, debounce, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
-import { on, state, dot, agentName, fullBtn } from './shared.js'
+import { on, state, dot, agentName, fullBtn, wrapBtn, bindWrap } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
 import { openNewRun, openRunDrawer, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
@@ -165,20 +165,21 @@ async function fileView(p, rel, body, crumbHtml) {
   body.innerHTML = crumbHtml + loading()
   const f = await api(`/api/fs/read?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
   if (current !== p.path || state.ui.panelTab !== 'files') return
-  const bar = `<div class="row" style="gap:8px;margin:8px 0"><button class="btn sm" data-act="ppFileClose">${icon('left')}Back</button>${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${f.content != null ? `<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}Ask AI</button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}${fullBtn()}</div>`
-  if (f.error) return (body.innerHTML = crumbHtml + bar + empty('alert', f.error))
-  if (f.image) return (body.innerHTML = crumbHtml + bar + `<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
-  if (f.binary || f.tooLarge) return (body.innerHTML = crumbHtml + bar + empty('file', f.binary ? 'Binary file' : 'File too large'))
-  body.innerHTML = crumbHtml + bar + '<div class="pp-editor"></div>'
+  const bar = `<div class="row pp-filebar"><button class="btn sm" data-act="ppFileClose">${icon('left')}Back</button>${crumbHtml}${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${f.content != null ? `${wrapBtn()}<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}<span class="hide-sm">Ask AI</span></button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}${fullBtn()}</div>`
+  if (f.error) return (body.innerHTML = bar + empty('alert', f.error))
+  if (f.image) return (body.innerHTML = bar + `<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
+  if (f.binary || f.tooLarge) return (body.innerHTML = bar + empty('file', f.binary ? 'Binary file' : 'File too large'))
+  body.innerHTML = bar + '<div class="pp-editor"></div>'
   const save = $('#ppsave', body)
   const ask = $('[data-act="ppAskFile"]', body)
   fileEditor = createEditor($('.pp-editor', body), {
     value: f.content,
     path: rel,
     onSelect: sel => {
-      ask.innerHTML = `${icon('sparkles')}Ask AI${sel ? ` · L${sel.from}${sel.to > sel.from ? `-${sel.to}` : ''}` : ''}`
+      ask.innerHTML = `${icon('sparkles')}<span class="hide-sm">Ask AI${sel ? ` · L${sel.from}${sel.to > sel.from ? `-${sel.to}` : ''}` : ''}</span>`
     }
   })
+  bindWrap($('[data-wrap]', body), fileEditor, rel)
   const ta = fileEditor.input
   let original = f.content
   ta.addEventListener('input', () => {
