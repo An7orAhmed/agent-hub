@@ -102,3 +102,4 @@
 - [x] Token burn card on Insights: startup context per agent, context files, skills, duplicate skills, plugins, MCP servers, hooks, heavy tool outputs, with one click disable or open (lib/burn.js)
 - [x] Skills list skips hidden folders like .trash
 - [x] Toasts bottom center with deeper shadow
+- [x] Attach files or images to chat (button, paste, drag and drop) in run reply, project AI tab and New run; Claude gets --add-dir, Codex gets --image (lib/attachments.js, public/attach.js)

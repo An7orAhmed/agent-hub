@@ -5,6 +5,7 @@ import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead 
 import { openNewRun, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
 import { createEditor, askPrompt } from './editor.js'
+import { attachButton, attachList, bindAttach } from './attach.js'
 
 const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['git', 'branch', 'Git'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
 const RISK = { safe: ['ok', 'Safe'], redownload: ['', 'Re-download'], caution: ['bad', 'Careful'] }
@@ -14,6 +15,7 @@ let hooks = {}
 let current = null
 let devicesCache = null
 let fileEditor = null
+const aiFiles = new Map()
 
 export const panelOn = h => {
   hooks = h
@@ -235,6 +237,7 @@ async function aiTab(p, body) {
   const models = opts?.providers.filter(x => x.agent === agent && !x.local).flatMap(x => x.models) || []
   body.innerHTML = `<form id="ppai" class="col" style="gap:8px">
       <textarea class="pp-prompt" rows="5" placeholder="What should the agent do in ${esc(p.name)}?">${esc(state.ui.ppDraft?.[p.path] || '')}</textarea>
+      ${attachList()}
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <select name="agent" style="width:auto">${['claude', 'codex'].map(a => `<option value="${a}" ${a === agent ? 'selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select>
         <input class="input mono" name="model" list="ppmodels" placeholder="${esc(opts?.defaults[agent] || 'default model')}" style="flex:1;min-width:120px"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
@@ -243,6 +246,7 @@ async function aiTab(p, body) {
       <div class="row" style="gap:8px">
         <label class="small row" style="gap:6px"><input type="checkbox" name="worktree">${icon('branch')}Worktree</label>
         <span class="sp" style="flex:1"></span>
+        ${attachButton()}
         <button type="button" class="btn sm" data-act="ppMore">${icon('settings')}More</button>
         <button class="btn sm primary">${icon('play')}Start</button>
       </div>
@@ -252,6 +256,8 @@ async function aiTab(p, body) {
       <div class="item" data-act="continueSession" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(p.path)}">${dot(s.agent)}<span class="ellipsis" style="flex:1">${esc(s.title || s.firstPrompt || 'Session')}</span><span class="small muted">${ago(s.end)}</span>${icon('play', 'muted')}</div>`).join('')}</div></div>` : ''}`
   const form = $('#ppai', body)
   const ta = $('textarea', form)
+  if (!aiFiles.has(p.path)) aiFiles.set(p.path, [])
+  const files = bindAttach({ button: $('.attach-btn', form), list: $('.attach-list', form), field: ta, items: aiFiles.get(p.path) })
   ta.addEventListener('input', () => {
     state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: ta.value }
   })
@@ -264,10 +270,12 @@ async function aiTab(p, body) {
   })
   form.addEventListener('submit', async e => {
     e.preventDefault()
-    const body = { project: p.path, prompt: ta.value, worktree: form.worktree.checked, agents: [{ agent: form.agent.value, model: form.model.value.trim(), permission: form.permission.value }] }
+    if (files.busy()) return toast('Still uploading', 'bad')
+    const body = { project: p.path, prompt: ta.value, attachments: files.paths(), worktree: form.worktree.checked, agents: [{ agent: form.agent.value, model: form.model.value.trim(), permission: form.permission.value }] }
     const out = await run(api('/api/runs', { method: 'POST', body }), 'Agent started').catch(() => null)
     if (!out) return
     state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: '' }
+    files.clear()
     ta.value = ''
     renderBody(p)
   })
@@ -788,7 +796,7 @@ on('ppAskFile', el => {
 })
 on('ppMore', () => {
   const p = project()
-  openNewRun({ project: p.path, prompt: state.ui.ppDraft?.[p.path] || '' })
+  openNewRun({ project: p.path, prompt: state.ui.ppDraft?.[p.path] || '', files: aiFiles.get(p.path) })
 })
 on('ppOpenApp', el => run(api('/api/workspace/open', { method: 'POST', body: { project: current, app: el.dataset.app } })))
 on('ppHide', async () => {

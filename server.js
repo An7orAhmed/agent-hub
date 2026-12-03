@@ -23,6 +23,7 @@ import { handleUpgrade, broadcast, clientCount } from './lib/ws.js'
 import { workspace, suggest, scanComputer, importProjects, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
 import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll, cleanupOrphans } from './lib/procs.js'
 import { burn } from './lib/burn.js'
+import { saveAttachment, rawAttachment, pruneAttachments } from './lib/attachments.js'
 import { listDir, readFile, rawFile, writeFile, searchFiles } from './lib/fsbrowse.js'
 import { scanProject, cleanProject } from './lib/projclean.js'
 import { scanCleaner, runCleaner } from './lib/cleaner.js'
@@ -117,7 +118,9 @@ route('GET', '/api/runs', () => listRuns())
 route('GET', '/api/runs/options', () => runOptions())
 route('POST', '/api/runs', async ({ body }) => Promise.all((Array.isArray(body.agents) ? body.agents : [body]).slice(0, 8).map(a => createRun({ ...body, ...a }))))
 route('GET', '/api/runs/:id', ({ params }) => getRun(params.id))
-route('POST', '/api/runs/:id/reply', ({ params, body }) => reply(params.id, body.text))
+route('POST', '/api/runs/:id/reply', ({ params, body }) => reply(params.id, body.text, body.attachments))
+route('POST', '/api/attachments', ({ body }) => saveAttachment(body))
+route('GET', '/api/attachments/raw', async ({ query }) => ({ __raw: await rawAttachment(query.get('path')) }))
 route('POST', '/api/runs/:id/stop', ({ params }) => stopRun(params.id))
 route('DELETE', '/api/runs/:id', ({ params }) => deleteRun(params.id))
 route('POST', '/api/providers', ({ body }) => saveProvider(body))
@@ -186,12 +189,12 @@ function match(pattern, pathname) {
   return params
 }
 
-async function readBody(req) {
+async function readBody(req, limit = 4 * 1024 * 1024) {
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 4 * 1024 * 1024) throw httpError(413, 'Body too large')
+    if (size > limit) throw httpError(413, 'Body too large')
     chunks.push(chunk)
   }
   const raw = Buffer.concat(chunks).toString('utf8')
@@ -236,7 +239,7 @@ const server = http.createServer(async (req, res) => {
     for (const r of routes) {
       const params = r.method === req.method && match(r.pattern, url.pathname)
       if (!params) continue
-      const body = req.method === 'GET' ? {} : await readBody(req)
+      const body = req.method === 'GET' ? {} : await readBody(req, url.pathname === '/api/attachments' ? 30 * 1024 * 1024 : undefined)
       const out = await r.handler({ params, query: url.searchParams, body })
       if (out?.__raw) return send(res, 200, out.__raw.data, out.__raw.type)
       return send(res, 200, out)
@@ -254,6 +257,7 @@ server.on('upgrade', (req, socket) => {
 })
 
 await initRuns()
+pruneAttachments().catch(() => {})
 await cleanupOrphans()
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {

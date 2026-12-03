@@ -4,6 +4,7 @@ import { on, state, agentName, dot } from './shared.js'
 import { subscribe, getRunMeta, ACTIVE, markRead } from './live.js'
 import { md } from './md.js'
 import { askPrompt } from './editor.js'
+import { attachButton, attachList, bindAttach, filesHtml } from './attach.js'
 
 export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
@@ -24,7 +25,7 @@ const elapsed = r => {
 }
 
 function eventHtml(e, agent) {
-  if (e.kind === 'user') return `<div class="msg user"><div class="who">${icon('msg')}You</div>${esc(e.text)}</div>`
+  if (e.kind === 'user') return `<div class="msg user"><div class="who">${icon('msg')}You</div>${esc(e.text)}${filesHtml(e.files)}</div>`
   if (e.kind === 'text') return `<div class="msg assistant md"><div class="who">${icon('bot')}${esc(agentName(agent))}</div>${md(e.text)}</div>`
   if (e.kind === 'tool') return `<div class="msg tool">${e.sub ? '↳ ' : ''}<b>${esc(e.name)}</b> ${esc(e.text)}</div>`
   if (e.kind === 'result') return `<div class="msg result ${e.error ? 'err' : ''}">${esc(e.text)}</div>`
@@ -70,8 +71,10 @@ const replyHint = r => ACTIVE.has(r.status) ? (r.status === 'queued' ? 'Queued, 
 function replyHtml(r) {
   const open = ACTIVE.has(r.status) || r.sessionId
   return `<form class="run-reply" data-id="${r.id}">
+    ${attachList()}
+    ${attachButton()}
     <textarea rows="1" placeholder="${replyHint(r)}" ${open ? '' : 'disabled'}></textarea>
-    <button class="btn primary icon" ${canReply(r) ? '' : 'disabled'} title="Send">${icon('send')}</button>
+    <button class="btn primary icon send-btn" ${canReply(r) ? '' : 'disabled'} title="Send">${icon('send')}</button>
   </form>`
 }
 
@@ -86,6 +89,7 @@ const scrollDown = el => {
 function bindReply(root) {
   $$('.run-reply', root).forEach(form => {
     const ta = $('textarea', form)
+    const files = bindAttach({ button: $('.attach-btn', form), list: $('.attach-list', form), field: ta })
     ta.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault()
@@ -99,11 +103,13 @@ function bindReply(root) {
     form.addEventListener('submit', async e => {
       e.preventDefault()
       const text = ta.value.trim()
-      const btn = $('button', form)
-      if (!text || btn.disabled) return
+      const btn = $('.send-btn', form)
+      if ((!text && !files.count()) || btn.disabled) return
+      if (files.busy()) return toast('Still uploading', 'bad')
       btn.disabled = true
-      const out = await run(api(`/api/runs/${form.dataset.id}/reply`, { method: 'POST', body: { text } })).catch(() => null)
+      const out = await run(api(`/api/runs/${form.dataset.id}/reply`, { method: 'POST', body: { text, attachments: files.paths() } })).catch(() => null)
       if (!out) return (btn.disabled = !canReply(getRunMeta(form.dataset.id) || {}))
+      files.clear()
       ta.value = ''
       ta.style.height = 'auto'
     })
@@ -121,7 +127,7 @@ function refreshPanel(id) {
     const ta = $('textarea', form)
     ta.placeholder = replyHint(r)
     ta.disabled = !(ACTIVE.has(r.status) || r.sessionId)
-    $('button', form).disabled = !canReply(r)
+    $('.send-btn', form).disabled = !canReply(r)
   })
 }
 
@@ -227,7 +233,7 @@ export async function openNewRun(prefill = {}) {
   const rows = prefill.agents || [{ agent: prefill.agent || 'claude' }]
   const m = modal('New run', `
     <div class="field"><label>${icon('folder')} Project</label><input class="input mono" id="rproject" list="rprojects" value="${esc(prefill.project || state.ui.lastProject || '')}" placeholder="~/MyWork/..."><datalist id="rprojects">${projects.filter(p => p.exists !== false).map(p => `<option value="${esc(p.path)}">${esc(p.name)}</option>`).join('')}</datalist></div>
-    <div class="field"><label>${icon('msg')} Prompt</label><textarea id="rprompt" rows="6">${esc(prefill.prompt || '')}</textarea></div>
+    <div class="field"><label class="row" style="gap:6px">${icon('msg')} Prompt<span class="sp" style="flex:1"></span>${attachButton()}</label><textarea id="rprompt" rows="6">${esc(prefill.prompt || '')}</textarea>${attachList()}</div>
     <div class="field"><label>${icon('bot')} Agents</label><div id="rrows">${rows.map(r => agentRow(o, r)).join('')}</div>
       <button type="button" class="btn sm" id="radd" style="width:fit-content;margin-top:6px">${icon('plus')}Add agent</button></div>
     <div class="row" style="gap:16px;flex-wrap:wrap">
@@ -281,14 +287,17 @@ export async function openNewRun(prefill = {}) {
   $('#rproject', m).addEventListener('change', sync)
   sync()
   $('#rprompt', m).focus()
+  const files = bindAttach({ button: $('.attach-btn', m), list: $('.attach-list', m), field: $('#rprompt', m), items: prefill.files || [] })
   $('#ok', m).onclick = async () => {
+    if (files.busy()) return toast('Still uploading', 'bad')
     const project = $('#rproject', m).value.trim()
     const agents = $$('[data-row]', m).map(rowValue)
-    const body = { project, prompt: $('#rprompt', m).value, worktree: wt.classList.contains('on'), resume: agents.length === 1 ? $('#rresume', m).value || null : null, source: prefill.source || null, agents }
+    const body = { project, prompt: $('#rprompt', m).value, attachments: files.paths(), worktree: wt.classList.contains('on'), resume: agents.length === 1 ? $('#rresume', m).value || null : null, source: prefill.source || null, agents }
     const out = await run(api('/api/runs', { method: 'POST', body })).catch(() => null)
     if (!out) return
     state.ui.lastProject = project
     toast(`Started ${out.length} run${out.length > 1 ? 's' : ''}`)
+    files.clear()
     closeLayer()
     openRunDrawer(out[0].id)
   }
