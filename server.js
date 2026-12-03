@@ -12,7 +12,7 @@ import { listContext, deleteMemory } from './lib/context.js'
 import { POPULAR, searchRegistry, availablePlugins, installPlugin, uninstallPlugin, addMarketplace, updateMarketplaces } from './lib/catalog.js'
 import { saversStatus, setCavemanMode } from './lib/savers.js'
 import { insights, budgets, live } from './lib/insights.js'
-import { logs, projects, toggleFollowup, toggleTask } from './lib/tracker.js'
+import { logs, projects, toggleFollowup, toggleTask, toggleDocFollowup } from './lib/tracker.js'
 import { getSettings, setSettings } from './lib/settings.js'
 import { getPrices, setPrices } from './lib/pricing.js'
 import { PACKAGES, detect, agentStatus, install, uninstall, resetConfig, clearConfig, removeLeftovers, getJob, listJobs } from './lib/manager.js'
@@ -100,6 +100,7 @@ route('GET', '/api/tracker', () => logs())
 route('POST', '/api/tracker/toggle', ({ body }) => toggleFollowup(body.file, body.line, body.done))
 route('GET', '/api/projects', () => projects())
 route('GET', '/api/projects/known', async () => (await knownProjects()).list)
+route('POST', '/api/projects/followup', ({ body }) => toggleDocFollowup(body.project, body.file, body.line, body.done))
 route('POST', '/api/projects/task', ({ body }) => toggleTask(body.project, body.line, body.done))
 route('GET', '/api/settings', () => getSettings())
 route('PUT', '/api/settings', ({ body }) => setSettings(body))

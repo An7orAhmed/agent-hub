@@ -8,7 +8,7 @@ const sameProject = (a, b) => shortPath(a) === shortPath(b)
 const rel = (file, root) => file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file.split('/').pop()
 
 function check(item, attrs, play = '') {
-  return `<div class="check ${item.done ? 'done' : ''}" ${attrs}>${icon(item.done ? 'checkbox' : 'square')}<span style="flex:1">${esc(item.text)}</span>${!item.done && play ? `<button class="btn sm icon play" ${play} title="Run agent">${icon('play')}</button>` : ''}</div>`
+  return `<div class="check ${item.done ? 'done' : ''}" ${attrs}>${icon(item.done ? 'checkbox' : 'square')}<span style="flex:1">${esc(item.text)}</span>${item.doc ? `<span class="chip" title="${esc(item.file)}">${icon('file')}${esc(item.doc)}</span>` : ''}${!item.done && play ? `<button class="btn sm icon play" ${play} title="Run agent">${icon('play')}</button>` : ''}</div>`
 }
 
 function projectCard(p) {
@@ -104,6 +104,7 @@ async function showProject(path) {
   const own = sessions.filter(s => sameProject(s.project, p.path))
   const logs = tracker.logs.filter(l => sameProject(l.project, p.path))
   const follow = tracker.followups.filter(f => sameProject(f.project, p.path) && !f.done)
+  const docs = (p.followups || []).filter(f => !f.done)
   const tasks = p.tasks
   const body = `
     <div class="kpis" style="margin-bottom:16px">
@@ -120,13 +121,19 @@ async function showProject(path) {
     </div>
     ${tasks?.items.length ? `<div class="section-title">${icon('checkbox')}Tasks<span class="chip">${tasks.done}/${tasks.total}</span></div>
       <div class="card" style="margin-bottom:16px">${meter(tasks.done / tasks.total, { progress: true })}<div style="margin-top:8px">${tasks.items.map(t => check(t, `data-act="taskToggle" data-project="${esc(p.path)}" data-line="${t.line}" data-done="${t.done}"`, `data-act="runTask" data-project="${esc(p.path)}" data-text="${esc(t.text)}"`)).join('')}</div></div>` : ''}
-    ${follow.length ? `<div class="section-title">${icon('target')}Open follow-ups</div><div class="card" style="margin-bottom:16px">${follow.map(x => check(x, `data-act="fuToggle" data-file="${esc(x.file)}" data-line="${x.line}" data-done="false"`, `data-act="runFollowup" data-project="${esc(p.path)}" data-file="${esc(x.file)}" data-text="${esc(x.text)}"`)).join('')}</div>` : ''}
+    ${follow.length || docs.length ? `<div class="section-title">${icon('target')}Open follow-ups</div><div class="card" style="margin-bottom:16px">${docs.map(x => check(x, `data-act="docFuToggle" data-project="${esc(p.path)}" data-file="${esc(x.file)}" data-line="${x.line}"`, `data-act="runFollowup" data-project="${esc(p.path)}" data-file="${esc(x.file)}" data-text="${esc(x.text)}"`)).join('')}${follow.map(x => check(x, `data-act="fuToggle" data-file="${esc(x.file)}" data-line="${x.line}" data-done="false"`, `data-act="runFollowup" data-project="${esc(p.path)}" data-file="${esc(x.file)}" data-text="${esc(x.text)}"`)).join('')}</div>` : ''}
     ${logs.length ? `<div class="section-title">${icon('book')}Logs</div><div class="card list" style="margin-bottom:16px">${logs.map(l => `<div class="item" data-act="open" data-path="${esc(l.file)}" data-title="${esc(l.title)}">${dot(agentId(l.tool))}<span class="ellipsis" style="flex:1">${esc(l.title)}</span><span class="chip status-chip ${esc(l.status)}">${esc(l.status)}</span></div>`).join('')}</div>` : ''}
     ${own.length ? `<div class="section-title">${icon('history')}Sessions</div><div class="card list">${own.slice(0, 60).map(s => `<div class="item" data-act="session" data-agent="${s.agent}" data-id="${esc(s.file || '')}" data-sid="${esc(s.session || '')}" data-project="${esc(p.path)}" data-title="${esc(s.title || s.firstPrompt || 'Session')}">${dot(s.agent)}<span class="ellipsis" style="flex:1">${esc(s.title || s.firstPrompt || 'Untitled')}</span><span class="chip">${usd(s.cost)}</span><span class="small muted">${ago(s.end)}</span></div>`).join('')}</div>` : ''}`
   $('.drawer-body').innerHTML = body
 }
 
 on('project', el => showProject(el.dataset.path))
+
+on('docFuToggle', async el => {
+  await run(api('/api/projects/followup', { method: 'POST', body: { project: el.dataset.project, file: el.dataset.file, line: Number(el.dataset.line), done: true } }))
+  state.projects = await api('/api/projects/known')
+  showProject(el.dataset.project)
+})
 
 on('taskToggle', async el => {
   const done = el.dataset.done !== 'true'

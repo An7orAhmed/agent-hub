@@ -117,3 +117,4 @@
 - [x] Merge a branch with preview, abort, continue
 - [x] Visual conflict resolver with save and stage
 - [x] Browser check on a demo repo with real conflicts
+- [x] Follow-ups from project docs: open items in plan files, FOLLOWUPS.md or NEXT.md, and Follow-ups or Next steps sections in root, docs/ and doc/ markdown, shown in Tasks tab and project page with a file chip, tick writes back
