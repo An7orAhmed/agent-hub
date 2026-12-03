@@ -93,3 +93,4 @@
 - [x] Collapsed sidebar shows run count as a corner badge on the icon
 - [x] Run chat: reply box stays typeable while the agent works, only Send is disabled
 - [x] Run chat renders markdown in agent replies (public/md.js)
+- [x] Finished run and process bubbles clear from the canvas 3s after you open them (read state kept in localStorage)

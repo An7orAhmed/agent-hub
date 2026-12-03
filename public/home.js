@@ -3,7 +3,7 @@ import { $, $$, esc, api, ago, bytes, run, modal, drawer, closeLayer, empty, toa
 import { on, state, dot, pages } from './shared.js'
 import { typeBadge } from './types.js'
 import { createCanvas } from './canvas.js'
-import { subscribe, allRuns, allProcs, setProcs, getSystem, setSystem, allExternal, setExternal, ACTIVE } from './live.js'
+import { subscribe, allRuns, allProcs, setProcs, getSystem, setSystem, allExternal, setExternal, ACTIVE, cleared } from './live.js'
 import { renderPanel, panelOn } from './projectpanel.js'
 import { openRunDrawer } from './runs.js'
 
@@ -168,8 +168,8 @@ function layout(projects) {
 }
 
 function satItems(p) {
-  const procs = projectProcs(p).filter(x => x.status === 'running' || Date.now() - (x.endedAt || 0) < RECENT).slice(0, 4)
-  const runs = projectRuns(p).filter(r => ACTIVE.has(r.status) || Date.now() - (r.endedAt || r.createdAt) < RECENT).slice(0, 4)
+  const procs = projectProcs(p).filter(x => x.status === 'running' || (Date.now() - (x.endedAt || 0) < RECENT && !cleared(x.id))).slice(0, 4)
+  const runs = projectRuns(p).filter(r => ACTIVE.has(r.status) || (Date.now() - (r.endedAt || r.createdAt) < RECENT && !cleared(r.id))).slice(0, 4)
   return [...projectExternal(p).map(x => ({ kind: 'ext', item: { ...x, status: 'running' } })), ...procs.map(x => ({ kind: 'proc', item: x })), ...runs.map(r => ({ kind: 'run', item: r }))].slice(0, 7)
 }
 
@@ -571,7 +571,7 @@ pages.home = async main => {
 const onHome = () => Boolean($('.home'))
 
 let lastLoad = 0
-for (const type of ['proc.update', 'proc.delete', 'run.update', 'run.delete', 'external']) subscribe(type, () => onHome() && scheduleRender())
+for (const type of ['proc.update', 'proc.delete', 'run.update', 'run.delete', 'external', 'read']) subscribe(type, () => onHome() && scheduleRender())
 subscribe('system', () => onHome() && !document.hidden && updateCenter())
 subscribe('changed', () => {
   if (!onHome() || refreshTimer) return

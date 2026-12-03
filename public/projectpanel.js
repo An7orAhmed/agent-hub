@@ -1,7 +1,7 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
 import { on, state, dot, agentName } from './shared.js'
-import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE } from './live.js'
+import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
 import { openNewRun, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
 
@@ -151,6 +151,7 @@ async function logsTab(p, body) {
   const sel = procs.find(x => x.id === state.ui.panelProc) || procs[0]
   state.ui.panelProc = sel.id
   const running = sel.status === 'running'
+  if (!running) markRead(sel.id)
   body.innerHTML = `<div class="chips" style="margin-bottom:8px">${procs.slice(0, 10).map(x => `<button class="chip ${x.id === sel.id ? 'on' : ''}" data-act="ppShowLog" data-proc="${x.id}">${x.status === 'running' ? '<span class="live-dot"></span>' : ''}${esc(x.label)} · ${esc(x.status)}</button>`).join('')}</div>
     <div class="row" style="gap:6px;margin-bottom:8px">
       <span class="small muted mono ellipsis" style="flex:1">${esc(sel.cmd)}</span>

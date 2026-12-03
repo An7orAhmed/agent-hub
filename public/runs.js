@@ -1,7 +1,7 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, fmt, usd, ago, shortPath, toast, run, modal, drawer, closeLayer, confirmBox, loading } from './core.js'
 import { on, state, agentName, dot } from './shared.js'
-import { subscribe, getRunMeta, ACTIVE } from './live.js'
+import { subscribe, getRunMeta, ACTIVE, markRead } from './live.js'
 import { md } from './md.js'
 
 export const PERM_LABELS = {
@@ -132,6 +132,7 @@ export async function openRunDrawer(id) {
   const body = $('.drawer-body')
   if (!body || getRunMeta(id) == null) return
   body.innerHTML = panelHtml(getRunMeta(id))
+  if (!ACTIVE.has(getRunMeta(id).status)) markRead(id)
   $$('.run-stream', body).forEach(scrollDown)
   bindReply(body)
 }
@@ -176,7 +177,9 @@ subscribe('run.event', ({ id, event }) => {
 })
 
 subscribe('run.update', ({ run: r }) => {
-  if ($(`[data-run="${r.id}"]`)) refreshPanel(r.id)
+  if (!$(`[data-run="${r.id}"]`)) return
+  refreshPanel(r.id)
+  if (!ACTIVE.has(r.status) && !document.hidden) markRead(r.id)
 })
 
 subscribe('run.delete', ({ id }) => {
