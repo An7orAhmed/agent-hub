@@ -6,6 +6,7 @@ import { PAGES, MODE_LABELS, AGENT_SERIES, state, on, agentOf, agentName, dot, a
 import { budgetCard, liveCard, refreshLive, startLivePoll } from './insights.js'
 import './tracker.js'
 import './runs.js'
+import './notify.js'
 import { connect, subscribe, activeCount } from './live.js'
 import { installBadge, manageTab } from './manage.js'
 import './home.js'

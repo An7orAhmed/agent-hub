@@ -96,3 +96,4 @@
 - [x] Finished run and process bubbles clear from the canvas 3s after you open them (read state kept in localStorage)
 - [x] Text inputs keep their value across page switch, tab switch and reload (public/drafts.js), cleared after a successful send or save
 - [x] File editor and viewer: line numbers, light syntax highlighter with auto detect (public/editor.js), select lines or click line numbers then Ask AI
+- [x] Done and failed runs and tasks play a tung sound, show a system notification when the tab is in background, toast when in front (public/notify.js)
