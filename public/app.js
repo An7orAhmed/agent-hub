@@ -2,7 +2,7 @@ import './drafts.js'
 import { icon } from './icons.js'
 import { $, $$, esc, api, fmt, usd, bytes, ago, shortPath, toast, run, drawer, modal, closeLayer, confirmBox, loading, empty, debounce } from './core.js'
 import { stackedBars, hbars } from './charts.js'
-import { PAGES, MODE_LABELS, AGENT_SERIES, state, on, agentOf, agentName, dot, avatar, chartWidth, top, match, pages, fillDays, renderSide, bindSearch, openFile, agentPicker, bindPicker, nav, handlers } from './shared.js'
+import { PAGES, MODE_LABELS, AGENT_SERIES, state, on, agentOf, agentName, dot, avatar, chartWidth, top, match, pages, fillDays, renderSide, bindSearch, openFile, agentPicker, bindPicker, nav, handlers, setFull } from './shared.js'
 import { budgetCard, liveCard, refreshLive, startLivePoll } from './insights.js'
 import './tracker.js'
 import './runs.js'
@@ -648,6 +648,8 @@ document.addEventListener('click', e => {
 })
 
 document.addEventListener('keydown', e => {
+  const full = $('.full')
+  if (e.key === 'Escape' && full) return setFull(full, false)
   if (e.key === 'Escape' && $('#layer').innerHTML) closeLayer()
   if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && $('#q')) {
     e.preventDefault()

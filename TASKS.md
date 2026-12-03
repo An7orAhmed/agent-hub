@@ -105,3 +105,7 @@
 - [x] Attach files or images to chat (button, paste, drag and drop) in run reply, project AI tab and New run; Claude gets --add-dir, Codex gets --image (lib/attachments.js, public/attach.js)
 - [x] Settings page: sound on or off, volume, test, system popup with permission, notify on done failed stopped, from runs or tasks, toast stack, auto dismiss and delay, max shown (public/prefs.js, public/settingspage.js)
 - [x] Toasts stack into a deck, expand on hover, close button, pause dismiss while hovered
+- [x] Saved Home layouts: save current by name, apply, overwrite, delete, reset asks first (lib/layouts.js, `~/.agent-hub/layouts.json`)
+- [x] Research & Study template: inbox, sources, notes by topic, flashcards, questions, glossary, INDEX.md, AGENTS.md rules for agents, study.json marker
+- [x] Study tab for research projects: progress ring, counts, one click AI actions (organize, find sources, summarize, flashcards, gaps, quiz), map, notes by topic, reader (lib/study.js)
+- [x] Fill screen button for the file editor drawer, Files tab editor and Study reader, Esc to exit

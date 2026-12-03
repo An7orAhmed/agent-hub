@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { $, $$, esc, api, ago, bytes, run, modal, drawer, closeLayer, empty, toast } from './core.js'
+import { $, $$, esc, api, ago, bytes, run, modal, drawer, closeLayer, empty, toast, confirmBox } from './core.js'
 import { on, state, dot, pages } from './shared.js'
 import { typeBadge } from './types.js'
 import { createCanvas } from './canvas.js'
@@ -447,7 +447,10 @@ function openPanel(path, tab) {
 function closePanel() {
   state.ui.homeSel = null
   const panel = $('#ppanel')
-  if (panel) panel.hidden = true
+  if (panel) {
+    panel.hidden = true
+    panel.classList.remove('full')
+  }
   $('.home')?.classList.remove('with-panel')
   render()
 }
@@ -483,7 +486,10 @@ pages.home = async main => {
         <button class="btn icon" data-act="homeFit" title="Fit">${icon('target')}</button>
         <button class="btn icon" data-act="homeZoom" data-z="1.25" title="Zoom in">+</button>
       </div>
-      <button class="btn icon" data-act="homeLayout" title="Reset layout">${icon('grid')}</button>
+      <div class="btngroup">
+        <button class="btn icon" data-act="homeLayouts" title="Saved layouts">${icon('layers')}</button>
+        <button class="btn icon" data-act="homeLayout" title="Reset layout">${icon('grid')}</button>
+      </div>
       <button class="btn icon" data-act="theme" title="Theme">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
     </div>
     <div class="canvas-loading" id="cload"><div class="loader-orbit"><span></span><span></span><span></span>${icon('laptop')}</div><div class="small muted">Loading projects</div></div>
@@ -586,12 +592,68 @@ document.addEventListener('visibilitychange', () => !document.hidden && onHome()
 
 on('homeZoom', el => canvas?.zoomBy(Number(el.dataset.z)))
 on('homeFit', () => data && canvas?.fit(bbox()))
-on('homeLayout', () => {
-  positions = {}
+function applyPositions(next, nextCollapsed = [...collapsed]) {
+  positions = next
+  collapsed = new Set(nextCollapsed)
+  writeCollapsed()
   layout(data.projects)
   writeLayout()
   render()
   canvas.fit(bbox())
+}
+
+on('homeLayout', async () => {
+  if (!data || !await confirmBox('Reset layout', 'Place every card back in the default spot? Save it first in Layouts to keep it.', 'Reset')) return
+  applyPositions({})
+})
+
+const layoutRow = l => `<div class="item">
+  ${icon('layers')}
+  <div class="col" style="flex:1;min-width:0"><b class="ellipsis">${esc(l.name)}</b><span class="small muted">${Object.keys(l.positions).length} cards · ${ago(l.at)}</span></div>
+  <button class="btn sm primary" data-apply="${l.id}">${icon('check')}Apply</button>
+  <button class="btn sm icon" data-update="${esc(l.name)}" title="Overwrite with current">${icon('save')}</button>
+  <button class="btn sm icon danger" data-del="${l.id}" title="Delete">${icon('trash')}</button>
+</div>`
+
+on('homeLayouts', async () => {
+  if (!data) return
+  let list = await api('/api/layouts').catch(() => [])
+  const m = modal('Layouts', `
+    <form class="row" id="lsave" style="gap:6px"><input class="input" id="lname" placeholder="Layout name" maxlength="60" autocomplete="off"><button class="btn primary">${icon('save')}Save current</button></form>
+    <div class="list" id="llist" style="margin-top:12px;max-height:340px;overflow:auto"></div>`, '')
+  const paint = () => {
+    $('#llist', m).innerHTML = list.length ? list.map(layoutRow).join('') : empty('layers', 'No saved layouts')
+  }
+  const save = async name => {
+    const out = await run(api('/api/layouts', { method: 'POST', body: { name, positions, collapsed: [...collapsed] } }), 'Layout saved').catch(() => null)
+    if (!out) return
+    list = [out, ...list.filter(l => l.id !== out.id)]
+    paint()
+  }
+  paint()
+  $('#lname', m).focus()
+  $('#lsave', m).addEventListener('submit', async e => {
+    e.preventDefault()
+    const name = $('#lname', m).value.trim()
+    if (!name) return $('#lname', m).focus()
+    await save(name)
+    $('#lname', m).value = ''
+  })
+  $('#llist', m).addEventListener('click', async e => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.update) return save(b.dataset.update)
+    if (b.dataset.del) {
+      if (!await run(api(`/api/layouts/${b.dataset.del}`, { method: 'DELETE' }), 'Deleted').catch(() => null)) return
+      list = list.filter(l => l.id !== b.dataset.del)
+      return paint()
+    }
+    const l = list.find(x => x.id === b.dataset.apply)
+    if (!l) return
+    closeLayer()
+    applyPositions({ ...l.positions }, l.collapsed)
+    toast(`${l.name} applied`)
+  })
 })
 on('homeOpen', el => openPanel(el.dataset.path, el.dataset.tab))
 on('homeRun', async el => {

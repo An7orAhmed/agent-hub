@@ -73,6 +73,22 @@ export function bindSearch(render) {
   }))
 }
 
+export const fullBtn = () => `<button class="btn sm icon" data-act="fullscreen" title="Fill screen (Esc to exit)">${icon('expand')}</button>`
+
+export function setFull(el, full) {
+  if (!el) return
+  el.classList.toggle('full', full)
+  el.querySelectorAll('[data-act="fullscreen"]').forEach(b => {
+    b.innerHTML = icon(full ? 'shrink' : 'expand')
+    b.classList.toggle('on', full)
+  })
+}
+
+on('fullscreen', el => {
+  const box = el.closest('.drawer, .ppanel')
+  setFull(box, !box?.classList.contains('full'))
+})
+
 export const match = (q, ...fields) => !q || fields.join(' ').toLowerCase().includes(q.toLowerCase())
 
 const PROSE = /\.(md|markdown|txt|mdx)$|\/[^./]+$/i
@@ -106,6 +122,7 @@ export async function openFile(path, { readonly = false, title, deletable = fals
       <button class="btn sm" id="wrap" title="Wrap lines">${icon('wrap')}<span class="hide-sm">Wrap</span></button>
       ${deletable ? `<button class="btn sm icon danger" data-act="memDelete" data-path="${esc(path)}" title="Delete">${icon('trash')}</button>` : ''}
       ${readonly ? '' : `<button class="btn primary sm" id="save" disabled>${icon('save')}Save</button>`}
+      ${fullBtn()}
     </div>
     <div id="codebox" class="col" style="flex:1;min-height:0"></div>
   </div>`

@@ -32,6 +32,8 @@ import { projectListeners, stopListener } from './lib/ports.js'
 import { listTemplates, createFromTemplate } from './lib/templates.js'
 import { overview as gitOverview, diff as gitDiff, action as gitAction, suggestMessage } from './lib/git.js'
 import { startWatchers } from './lib/watch.js'
+import { listLayouts, saveLayout, deleteLayout } from './lib/layouts.js'
+import { studyOverview } from './lib/study.js'
 
 const PORT = Number(process.env.PORT || 9999)
 const HOST = '127.0.0.1'
@@ -135,6 +137,10 @@ route('GET', '/api/workspace', async () => {
   const w = await workspace()
   return { ...w, system: await system(), procs: listProcs(), external: await external(w.projects) }
 })
+route('GET', '/api/layouts', () => listLayouts())
+route('POST', '/api/layouts', ({ body }) => saveLayout(body))
+route('DELETE', '/api/layouts/:id', ({ params }) => deleteLayout(params.id))
+route('GET', '/api/study', ({ query }) => studyOverview(query.get('project')))
 route('POST', '/api/listeners/stop', ({ body }) => stopListener(body.pid))
 route('GET', '/api/templates', () => listTemplates())
 route('POST', '/api/templates', ({ body }) => createFromTemplate(body))

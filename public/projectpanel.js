@@ -1,13 +1,24 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, debounce, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
-import { on, state, dot, agentName } from './shared.js'
+import { on, state, dot, agentName, fullBtn } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
-import { openNewRun, PERM_LABELS } from './runs.js'
+import { openNewRun, openRunDrawer, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
 import { createEditor, askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach } from './attach.js'
+import { md } from './md.js'
 
 const TABS = [['run', 'play', 'Run'], ['files', 'folder', 'Files'], ['git', 'branch', 'Git'], ['logs', 'terminal', 'Logs'], ['ai', 'sparkles', 'AI'], ['tasks', 'checkbox', 'Tasks'], ['disk', 'broom', 'Disk']]
+const STUDY_TAB = ['study', 'book', 'Study']
+const STUDY_ACTIONS = [
+  ['organize', 'in', 'Organize inbox', 'Organize the inbox following AGENTS.md: make a source card for each item, move originals to sources/files, update notes, glossary, open questions and INDEX.md.'],
+  ['find', 'globe', 'Find sources', 'Search the web for 3 to 5 trusted sources on this topic that are not in sources/ yet. Add a source card for each following AGENTS.md and update INDEX.md.'],
+  ['summary', 'book', 'Summarize', 'Write or refresh notes/overview.md: a short, clear summary of everything in sources and notes, with links to source cards. Update INDEX.md.'],
+  ['cards', 'layers', 'Flashcards', 'Add flashcards to study/flashcards.md from the notes. Skip ones that already exist. Keep answers short.'],
+  ['gaps', 'target', 'Find gaps', 'Find gaps and weak spots in my notes. Add them as open questions in study/questions.md and as next steps in TASKS.md.'],
+  ['quiz', 'sparkles', 'Quiz me', 'Quiz me with 5 questions from my notes and flashcards. Ask one at a time, wait for my answer, then tell me if I am right with a short explanation. Do not edit files.']
+]
+const tabsFor = p => p.types.includes('research') ? [STUDY_TAB, ...TABS.filter(t => t[0] !== 'run' || p.commands.length)] : TABS
 const RISK = { safe: ['ok', 'Safe'], redownload: ['', 'Re-download'], caution: ['bad', 'Careful'] }
 const KIND = { cache: 'Cache', build: 'Build', deps: 'Packages' }
 const GROUPS = [['serve', 'Serve'], ['task', 'Tasks'], ['setup', 'Setup']]
@@ -32,7 +43,7 @@ function header(p) {
     <button class="btn icon" data-act="homeClose" title="Close">${icon('x')}</button>
   </div>
   ${subHtml(p)}
-  <div class="tabs pp-tabs">${TABS.map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}" title="${label}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
+  <div class="tabs pp-tabs">${tabsFor(p).map(([id, ic, label]) => `<button class="tab ${state.ui.panelTab === id ? 'on' : ''}" data-act="ppTab" data-tab="${id}" title="${label}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
 }
 
 function subHtml(p) {
@@ -154,7 +165,7 @@ async function fileView(p, rel, body, crumbHtml) {
   body.innerHTML = crumbHtml + loading()
   const f = await api(`/api/fs/read?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
   if (current !== p.path || state.ui.panelTab !== 'files') return
-  const bar = `<div class="row" style="gap:8px;margin:8px 0"><button class="btn sm" data-act="ppFileClose">${icon('left')}Back</button>${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${f.content != null ? `<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}Ask AI</button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}</div>`
+  const bar = `<div class="row" style="gap:8px;margin:8px 0"><button class="btn sm" data-act="ppFileClose">${icon('left')}Back</button>${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${f.content != null ? `<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}Ask AI</button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}${fullBtn()}</div>`
   if (f.error) return (body.innerHTML = crumbHtml + bar + empty('alert', f.error))
   if (f.image) return (body.innerHTML = crumbHtml + bar + `<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
   if (f.binary || f.tooLarge) return (body.innerHTML = crumbHtml + bar + empty('file', f.binary ? 'Binary file' : 'File too large'))
@@ -296,6 +307,92 @@ async function tasksTab(p, body) {
       ${follow.length ? follow.map(f => row(f, `data-act="ppFollow" data-file="${esc(f.file)}" data-line="${f.line}"`, `data-act="runFollowup" data-project="${esc(p.path)}" data-file="${esc(f.file)}" data-text="${esc(f.text)}"`)).join('') : '<div class="small muted">All caught up</div>'}</div>`
 }
 
+const tile = (ic, n, label, hot) => `<div class="st-tile ${hot ? 'hot' : ''}">${icon(ic)}<b>${n}</b><span>${label}</span></div>`
+const docRow = f => `<div class="item" data-act="ppRead" data-path="${esc(f.path)}">${icon('file', 'muted')}<span class="ellipsis" style="flex:1">${esc(f.title || f.name)}</span><span class="small muted">${ago(f.mtime)}</span></div>`
+
+function notesHtml(notes) {
+  if (!notes.length) return '<div class="small muted">No notes yet</div>'
+  const groups = Object.groupBy(notes, n => n.group || '')
+  return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b)).map(([g, list]) => `${g ? `<div class="st-group">${icon('folder')}${esc(g.replace(/[-_]+/g, ' '))}<span class="muted">${list.length}</span></div>` : ''}<div class="list">${list.map(docRow).join('')}</div>`).join('')
+}
+
+async function studyTab(p, body) {
+  const reading = state.ui.studyRead?.[p.path]
+  if (reading) return readerView(p, reading, body)
+  if (!body.querySelector('.study')) body.innerHTML = busyBox('Loading')
+  const s = await api(`/api/study?project=${encodeURIComponent(p.path)}`).catch(e => ({ error: e.message }))
+  if (current !== p.path || state.ui.panelTab !== 'study') return
+  if (s.error) return (body.innerHTML = empty('alert', s.error))
+  const pct = s.plan.total ? Math.round((s.plan.done / s.plan.total) * 100) : 0
+  body.innerHTML = `<div class="study">
+    <div class="st-hero">
+      <div class="col" style="flex:1;min-width:0"><b class="st-topic ellipsis">${esc(s.topic)}</b>${s.goal ? `<span class="small muted ellipsis">${esc(s.goal)}</span>` : ''}</div>
+      <div class="st-ring" style="--p:${pct}" title="Study plan ${s.plan.done}/${s.plan.total}"><span>${pct}%</span></div>
+    </div>
+    <div class="st-tiles">
+      ${tile('in', s.inbox.length, 'Inbox', s.inbox.length > 1)}${tile('archive', s.sources.length, 'Sources')}${tile('book', s.notes.length, 'Notes')}
+      ${tile('layers', s.flashcards, 'Cards')}${tile('alert', s.questions.open, 'Open Qs')}${tile('list', s.terms, 'Terms')}
+    </div>
+    <div class="st-actions">${STUDY_ACTIONS.map(([id, ic, label]) => `<button class="btn sm" data-act="ppStudyAct" data-id="${id}">${icon(ic)}${label}</button>`).join('')}</div>
+    <div class="pp-section"><div class="pp-title">Map</div>${s.index ? `<div class="st-index md">${md(s.index)}</div>` : '<div class="small muted">No INDEX.md</div>'}<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" data-act="ppRead" data-path="INDEX.md">${icon('eye')}Open</button><button class="btn sm" data-act="ppRead" data-path="glossary.md">${icon('list')}Glossary</button><button class="btn sm" data-act="ppRead" data-path="study/flashcards.md">${icon('layers')}Cards</button><button class="btn sm" data-act="ppRead" data-path="study/questions.md">${icon('alert')}Questions</button></div></div>
+    <div class="pp-section"><div class="pp-title">Notes</div>${notesHtml(s.notes)}</div>
+    <div class="pp-section"><div class="pp-title">Sources</div>${s.sources.length ? `<div class="list">${s.sources.slice(0, 30).map(docRow).join('')}</div>` : '<div class="small muted">No sources yet</div>'}</div>
+    <div class="pp-section"><div class="pp-title">Inbox</div>${s.inbox.length ? `<div class="list">${s.inbox.map(f => `<div class="item" data-act="${/\.(md|txt|markdown)$/i.test(f.name) ? 'ppRead' : 'ppStudyFile'}" data-path="${esc(f.path)}">${icon('file', 'muted')}<span class="ellipsis mono" style="flex:1">${esc(f.name)}</span><span class="small muted">${bytes(f.size)}</span></div>`).join('')}</div>` : '<div class="small muted">Empty, drop files in inbox/</div>'}</div>
+    <div class="pp-section"><div class="pp-title">Runs</div><div id="pprunlist">${projectRunsHtml(p)}</div></div>
+  </div>`
+}
+
+async function readerView(p, rel, body) {
+  body.innerHTML = busyBox('Loading')
+  const f = await api(`/api/fs/read?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
+  if (current !== p.path || state.ui.panelTab !== 'study') return
+  const bar = `<div class="row st-bar"><button class="btn sm" data-act="ppReadClose">${icon('left')}Back</button><b class="ellipsis" style="flex:1">${esc(rel.split('/').pop())}</b>${f.content != null ? `<button class="btn sm icon" data-act="ppAskFile" data-path="${esc(rel)}" title="Ask AI">${icon('sparkles')}</button><button class="btn sm icon" data-act="ppReadEdit" data-path="${esc(rel)}" title="Edit">${icon('code')}</button>` : ''}${fullBtn()}</div>`
+  if (f.error) return (body.innerHTML = bar + empty('alert', f.error))
+  if (f.content == null) return (body.innerHTML = bar + empty('file', 'Cannot show this file'))
+  body.innerHTML = bar + `<article class="reader md">${md(f.content)}</article>`
+}
+
+async function startStudyRun(p, prompt, open) {
+  const out = await run(api('/api/runs', { method: 'POST', body: { project: p.path, prompt, agents: [{ agent: state.ui.ppAgent || 'claude' }] } }), 'Agent started').catch(() => null)
+  if (!out) return
+  if (open) openRunDrawer(out[0].id)
+  else renderBody(p)
+}
+
+on('ppStudyAct', el => {
+  const p = project()
+  const a = STUDY_ACTIONS.find(x => x[0] === el.dataset.id)
+  if (p && a) startStudyRun(p, a[3], a[0] === 'quiz')
+})
+on('ppRead', el => {
+  const p = project()
+  if (!p) return
+  state.ui.studyRead = { ...state.ui.studyRead, [p.path]: el.dataset.path }
+  renderBody(p)
+})
+on('ppReadClose', () => {
+  const p = project()
+  if (!p) return
+  state.ui.studyRead = { ...state.ui.studyRead, [p.path]: null }
+  $('#ppanel')?.classList.remove('full')
+  renderBody(p)
+})
+const openInFiles = (p, rel) => {
+  state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: rel }
+  state.ui.filesPath = { ...state.ui.filesPath, [p.path]: rel.split('/').slice(0, -1).join('/') }
+  state.ui.panelTab = 'files'
+  $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'files'))
+  renderBody(p)
+}
+on('ppReadEdit', el => {
+  const p = project()
+  if (p) openInFiles(p, el.dataset.path)
+})
+on('ppStudyFile', el => {
+  const p = project()
+  if (p) openInFiles(p, el.dataset.path)
+})
+
 function renderBody(p) {
   const body = $('#ppbody')
   if (!body) return
@@ -305,6 +402,7 @@ function renderBody(p) {
     bindRun(p, body)
     if (p.commands.some(c => c.device) && !devicesCache) loadDevices(p)
   }
+  if (tab === 'study') studyTab(p, body)
   if (tab === 'files') filesTab(p, body)
   if (tab === 'logs') logsTab(p, body)
   if (tab === 'ai') aiTab(p, body)
@@ -546,6 +644,9 @@ export function renderPanel(panel, p, { reload, soft = false } = {}) {
     return laptopPanel(panel)
   }
   state.ui.panelTab ||= 'run'
+  if (current !== p.path) panel.classList.remove('full')
+  const tabs = tabsFor(p).map(t => t[0])
+  if (!tabs.includes(state.ui.panelTab)) state.ui.panelTab = tabs[0]
   const same = current === p.path && $('#ppbody', panel)
   current = p.path
   if (soft && same) return softRender(panel, p)
@@ -561,7 +662,8 @@ const editing = body => {
 function softRender(panel, p) {
   $('.pp-sub', panel).outerHTML = subHtml(p)
   const body = $('#ppbody', panel)
-  if (!['run', 'git'].includes(state.ui.panelTab) || editing(body)) return
+  const studyIdle = state.ui.panelTab === 'study' && !state.ui.studyRead?.[p.path]
+  if ((!['run', 'git'].includes(state.ui.panelTab) && !studyIdle) || editing(body)) return
   const scroll = body.scrollTop
   renderBody(p)
   body.scrollTop = scroll
@@ -782,6 +884,7 @@ on('ppFileClose', async () => {
   const dirty = $('#ppsave') && !$('#ppsave').disabled
   if (dirty && !await confirmBox('Discard changes', 'You have unsaved changes.', 'Discard')) return
   state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
+  $('#ppanel')?.classList.remove('full')
   renderBody(p)
 })
 on('ppAskFile', el => {

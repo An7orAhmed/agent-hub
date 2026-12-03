@@ -26,6 +26,8 @@ Runs at `http://localhost:9999` as a launchd user service.
 | `lib/manager.js` | Detect installs, install, uninstall, reset or clear config, leftovers, job runner |
 | `lib/trash.js` | Restorable trash in `~/.agent-hub/trash` with a manifest per entry |
 | `lib/settings.js` | Budgets and live window in `~/.agent-hub/settings.json` |
+| `lib/layouts.js` | Named Home canvas layouts in `~/.agent-hub/layouts.json` |
+| `lib/study.js` | Study overview for research projects (marker `study.json`) |
 | `public/shared.js` | Shared UI state, helpers, page registry |
 | `public/insights.js` `tracker.js` `manage.js` | Insights page, Tracker page, agent Manage tab |
 | `service/` | launchd install and uninstall scripts |
