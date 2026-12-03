@@ -1,3 +1,4 @@
+import './drafts.js'
 import { icon } from './icons.js'
 import { $, $$, esc, api, fmt, usd, bytes, ago, shortPath, toast, run, drawer, modal, closeLayer, confirmBox, loading, empty, debounce } from './core.js'
 import { stackedBars, hbars } from './charts.js'

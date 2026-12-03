@@ -492,6 +492,7 @@ function laptopPanel(panel) {
 
 export function renderPanel(panel, p, { reload, soft = false } = {}) {
   reloadFn = reload
+  panel.dataset.project = p?.path || ''
   if (!p) {
     current = null
     return laptopPanel(panel)
@@ -638,6 +639,8 @@ on('ppGitCommit', async el => {
   const done = await gitBusy(el, 'Committing', () => run(api('/api/git/commit', { method: 'POST', body: { project: p.path, message, all } }), 'Committed'))
   if (!done) return
   state.ui.gitMsg = { ...state.ui.gitMsg, [p.path]: '' }
+  const ta = document.getElementById('gmsg')
+  if (ta) ta.value = ''
   state.ui.gitDiff = null
   if (el.dataset.push === '1') {
     const pushed = await gitBusy(el, 'Pushing', () => run(api('/api/git/push', { method: 'POST', body: { project: p.path } }), 'Pushed'))
