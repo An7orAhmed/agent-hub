@@ -447,6 +447,11 @@ pre.code { margin: 0; padding: 12px; border-radius: 10px; background: var(--pane
 .ppanel { width: min(520px, 100vw); flex: none; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; z-index: 7; }
 .ppanel[hidden] { display: none; }
 .pp-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 10px; }
+.pp-path { gap: 4px; min-width: 0; }
+.pp-copy { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; opacity: .7; }
+.pp-copy svg { width: 13px; height: 13px; }
+.pp-copy:hover { opacity: 1; background: var(--hover); color: var(--text); }
+.pp-copy.done { opacity: 1; color: var(--good); }
 .pp-sub { padding: 0 16px 10px; align-items: center; }
 .pp-tabs { margin: 0 16px; width: auto; }
 .pp-tabs .tab { display: inline-flex; align-items: center; gap: 6px; flex: 1; justify-content: center; }

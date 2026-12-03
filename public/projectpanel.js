@@ -40,7 +40,7 @@ const latestFor = (p, cmdId) => procsOf(p).find(x => x.commandId === cmdId)
 function header(p) {
   return `<div class="pp-head">
     ${typeBadge(p.types[0], 'lg')}
-    <div class="col" style="flex:1;min-width:0"><b class="ellipsis" style="font-size:15px">${esc(p.name)}</b><span class="small muted ellipsis mono">${esc(p.path)}</span></div>
+    <div class="col" style="flex:1;min-width:0"><b class="ellipsis" style="font-size:15px">${esc(p.name)}</b><span class="row pp-path"><span class="small muted ellipsis mono">${esc(p.path)}</span><button class="pp-copy" data-act="ppCopyPath" title="Copy path">${icon('copy')}</button></span></div>
     <button class="btn icon" data-act="homeClose" title="Close">${icon('x')}</button>
   </div>
   ${subHtml(p)}
@@ -785,6 +785,18 @@ on('ppGitDiffClose', () => {
   $$('.gfile').forEach(f => f.classList.remove('on'))
   const el = document.getElementById('gdiff')
   if (el) el.innerHTML = ''
+})
+on('ppCopyPath', async el => {
+  const p = project()
+  if (!p) return
+  await navigator.clipboard.writeText(p.path).then(() => {
+    el.innerHTML = icon('check')
+    el.classList.add('done')
+    setTimeout(() => {
+      el.innerHTML = icon('copy')
+      el.classList.remove('done')
+    }, 1200)
+  }, () => toast('Could not copy', 'bad'))
 })
 on('ppDiffView', el => {
   const p = project()
