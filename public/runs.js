@@ -223,7 +223,7 @@ function agentRow(o, row = {}) {
 const rowValue = row => Object.fromEntries($$('[data-f]', row).map(f => [f.dataset.f, f.value.trim()]))
 
 export async function openNewRun(prefill = {}) {
-  const [o, projects, sessions] = await Promise.all([loadOptions(true), api('/api/projects'), api('/api/sessions')])
+  const [o, projects, sessions] = await Promise.all([loadOptions(true), api('/api/projects/known'), api('/api/sessions')])
   const rows = prefill.agents || [{ agent: prefill.agent || 'claude' }]
   const m = modal('New run', `
     <div class="field"><label>${icon('folder')} Project</label><input class="input mono" id="rproject" list="rprojects" value="${esc(prefill.project || state.ui.lastProject || '')}" placeholder="~/MyWork/..."><datalist id="rprojects">${projects.filter(p => p.exists !== false).map(p => `<option value="${esc(p.path)}">${esc(p.name)}</option>`).join('')}</datalist></div>

@@ -34,7 +34,7 @@ pages.tracker = pages.projects = async main => {
   const tab = state.ui.trackTab || 'projects'
   const tabs = `<div class="tabs" style="margin-bottom:14px">${TABS.map(([id, label, ic]) => `<button class="tab ${tab === id ? 'on' : ''}" data-act="trackTab" data-tab="${id}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>`
   main.innerHTML = top('Projects', { search: 'Search' }) + tabs + loading()
-  const [projects, tracker] = await Promise.all([api('/api/projects'), api('/api/tracker')])
+  const [projects, tracker] = await Promise.all([api('/api/projects/known'), api('/api/tracker')])
   state.projects = projects
   const openCount = tracker.followups.filter(f => !f.done).length
   const doneTasks = projects.reduce((a, p) => a + (p.tasks?.done || 0), 0)
@@ -131,7 +131,7 @@ on('project', el => showProject(el.dataset.path))
 on('taskToggle', async el => {
   const done = el.dataset.done !== 'true'
   await run(api('/api/projects/task', { method: 'POST', body: { project: el.dataset.project, line: Number(el.dataset.line), done } }))
-  state.projects = await api('/api/projects')
+  state.projects = await api('/api/projects/known')
   showProject(el.dataset.project)
 })
 

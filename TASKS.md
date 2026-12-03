@@ -97,3 +97,5 @@
 - [x] Text inputs keep their value across page switch, tab switch and reload (public/drafts.js), cleared after a successful send or save
 - [x] File editor and viewer: line numbers, light syntax highlighter with auto detect (public/editor.js), select lines or click line numbers then Ask AI
 - [x] Done and failed runs and tasks play a tung sound, show a system notification when the tab is in background, toast when in front (public/notify.js)
+- [x] Files tab search bar (fuzzy, skips heavy folders, ⌘P to focus)
+- [x] Projects page uses the same project list as Home (/api/projects/known)

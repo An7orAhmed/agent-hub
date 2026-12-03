@@ -22,7 +22,7 @@ import { createRun, reply, stopRun, deleteRun, listRuns, getRun, runOptions, ini
 import { handleUpgrade, broadcast, clientCount } from './lib/ws.js'
 import { workspace, suggest, scanComputer, importProjects, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
 import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll, cleanupOrphans } from './lib/procs.js'
-import { listDir, readFile, rawFile, writeFile } from './lib/fsbrowse.js'
+import { listDir, readFile, rawFile, writeFile, searchFiles } from './lib/fsbrowse.js'
 import { scanProject, cleanProject } from './lib/projclean.js'
 import { scanCleaner, runCleaner } from './lib/cleaner.js'
 import { pickFolder } from './lib/platform.js'
@@ -94,6 +94,7 @@ route('GET', '/api/live', () => live())
 route('GET', '/api/tracker', () => logs())
 route('POST', '/api/tracker/toggle', ({ body }) => toggleFollowup(body.file, body.line, body.done))
 route('GET', '/api/projects', () => projects())
+route('GET', '/api/projects/known', async () => (await knownProjects()).list)
 route('POST', '/api/projects/task', ({ body }) => toggleTask(body.project, body.line, body.done))
 route('GET', '/api/settings', () => getSettings())
 route('PUT', '/api/settings', ({ body }) => setSettings(body))
@@ -158,6 +159,7 @@ route('POST', '/api/procs/:id/stop', ({ params }) => stopProc(params.id))
 route('POST', '/api/procs/:id/input', ({ params, body }) => inputProc(params.id, body.text))
 route('DELETE', '/api/procs/:id', ({ params }) => removeProc(params.id))
 route('GET', '/api/fs/list', ({ query }) => listDir(query.get('project'), query.get('path')))
+route('GET', '/api/fs/search', ({ query }) => searchFiles(query.get('project'), query.get('q')))
 route('GET', '/api/fs/read', ({ query }) => readFile(query.get('project'), query.get('path')))
 route('GET', '/api/fs/raw', async ({ query }) => ({ __raw: await rawFile(query.get('project'), query.get('path')) }))
 route('PUT', '/api/fs/write', ({ body }) => writeFile(body.project, body.path, body.content))

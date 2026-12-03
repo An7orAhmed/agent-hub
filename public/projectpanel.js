@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { $, $$, esc, api, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
+import { $, $$, esc, api, debounce, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
 import { on, state, dot, agentName } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
 import { openNewRun, PERM_LABELS } from './runs.js'
@@ -102,14 +102,50 @@ async function filesTab(p, body) {
   const crumbs = ['', ...rel.split('/').filter(Boolean)]
   const crumbHtml = `<div class="crumbs">${crumbs.map((c, i) => `<button class="crumb" data-act="ppDir" data-path="${esc(crumbs.slice(1, i + 1).join('/'))}">${i === 0 ? icon('folder') + esc(p.name) : esc(c)}</button>`).join('<span class="muted">/</span>')}${open ? `<span class="muted">/</span><b class="crumb">${esc(open.split('/').pop())}</b>` : ''}</div>`
   if (open) return fileView(p, open, body, crumbHtml)
-  body.innerHTML = crumbHtml + loading()
+  const q = state.ui.filesQ?.[p.path] || ''
+  body.innerHTML = `<div class="pp-fsearch">${icon('search')}<input class="input" id="ppfq" placeholder="Find file" autocomplete="off" value="${esc(q)}"><kbd class="muted small">⌘P</kbd></div>${crumbHtml}<div id="ppflist">${loading()}</div>`
+  const input = $('#ppfq', body)
+  const list = $('#ppflist', body)
+  let seq = 0
+  const search = debounce(async () => {
+    const term = input.value.trim()
+    state.ui.filesQ = { ...state.ui.filesQ, [p.path]: input.value }
+    const id = ++seq
+    if (!term) return showDir(p, rel, list)
+    const out = await api(`/api/fs/search?project=${encodeURIComponent(p.path)}&q=${encodeURIComponent(term)}`).catch(e => ({ error: e.message }))
+    if (id !== seq || !list.isConnected) return
+    if (out.error) return (list.innerHTML = empty('alert', out.error))
+    list.innerHTML = out.results.length ? `<div class="list pp-files">${out.results.map(f => `
+      <div class="item" data-act="${f.dir ? 'ppDir' : 'ppFile'}" data-path="${esc(f.path)}">
+        ${icon(f.dir ? 'folder' : 'file')}<span class="ellipsis mono" style="flex:1">${hit(f.name, term)}</span><span class="small muted ellipsis mono" style="max-width:55%">${esc(f.path.split('/').slice(0, -1).join('/'))}</span>
+      </div>`).join('')}</div>${out.truncated ? '<div class="small muted" style="margin-top:6px">Big project, partial results</div>' : ''}` : empty('search', 'No match')
+  }, 180)
+  input.addEventListener('input', search)
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') $('.item', list)?.click()
+    if (e.key === 'Escape' && input.value) {
+      input.value = ''
+      search()
+    }
+  })
+  if (q.trim()) search()
+  else showDir(p, rel, list)
+}
+
+const hit = (name, term) => {
+  const i = name.toLowerCase().indexOf(term.toLowerCase())
+  return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<b class="hit">${esc(name.slice(i, i + term.length))}</b>${esc(name.slice(i + term.length))}`
+}
+
+async function showDir(p, rel, list) {
+  list.innerHTML = loading()
   const out = await api(`/api/fs/list?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
-  if (current !== p.path || state.ui.panelTab !== 'files') return
-  body.innerHTML = crumbHtml + (out.error ? empty('alert', out.error) : `<div class="list pp-files">${rel ? `<div class="item" data-act="ppDir" data-path="${esc(rel.split('/').slice(0, -1).join('/'))}">${icon('left')}<span class="muted">..</span></div>` : ''}${out.entries.map(e => `
+  if (current !== p.path || state.ui.panelTab !== 'files' || !list.isConnected) return
+  list.innerHTML = out.error ? empty('alert', out.error) : `<div class="list pp-files">${rel ? `<div class="item" data-act="ppDir" data-path="${esc(rel.split('/').slice(0, -1).join('/'))}">${icon('left')}<span class="muted">..</span></div>` : ''}${out.entries.map(e => `
     <div class="item ${e.heavy ? 'heavy' : ''}" ${e.secret ? 'title="Protected"' : `data-act="${e.dir ? 'ppDir' : 'ppFile'}" data-path="${esc(rel ? `${rel}/${e.name}` : e.name)}"`}>
       ${icon(e.dir ? 'folder' : e.secret ? 'alert' : 'file')}<span class="ellipsis mono" style="flex:1">${esc(e.name)}</span>
       ${e.dir ? '' : `<span class="small muted">${bytes(e.size || 0)}</span>`}
-    </div>`).join('') || empty('folder', 'Empty folder')}</div>`)
+    </div>`).join('') || empty('folder', 'Empty folder')}</div>`
 }
 
 async function fileView(p, rel, body, crumbHtml) {
@@ -721,6 +757,9 @@ on('ppDir', el => {
   const p = project()
   if (!p) return
   state.ui.filesPath = { ...state.ui.filesPath, [p.path]: el.dataset.path }
+  state.ui.filesQ = { ...state.ui.filesQ, [p.path]: '' }
+  const fq = document.getElementById('ppfq')
+  if (fq) fq.value = ''
   state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
   renderBody(p)
 })
@@ -805,3 +844,18 @@ subscribe('run.update', refreshRunLists)
 subscribe('run.delete', refreshRunLists)
 subscribe('hello', refreshRunLists)
 
+
+document.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'p' || e.shiftKey) return
+  const panel = document.getElementById('ppanel')
+  const p = project()
+  if (!panel || panel.hidden || !p) return
+  e.preventDefault()
+  state.ui.panelTab = 'files'
+  state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
+  $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'files'))
+  renderBody(p)
+  const fq = document.getElementById('ppfq')
+  fq?.focus()
+  fq?.select()
+})
