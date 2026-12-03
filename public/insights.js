@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { $, $$, esc, api, fmt, usd, pct, ago, run, modal, closeLayer, loading, empty } from './core.js'
+import { $, $$, esc, api, fmt, usd, pct, ago, run, modal, closeLayer, loading, empty, confirmBox } from './core.js'
 import { stackedBars, hbars, heatmap, meter } from './charts.js'
 import { AGENT_SERIES, on, agentName, dot, chartWidth, top, pages, fillDays, nav } from './shared.js'
 
@@ -51,6 +51,7 @@ pages.insights = async main => {
       ${ins.busiest ? kpi('sun', 'Busiest day', fmt(ins.busiest.tokens), `${esc(ins.busiest.date)} · ${usd(ins.busiest.cost)}`) : ''}
     </div>
     ${budgetCard(budgets)}
+    <div class="card section" id="burn"><h3>${icon('flame')}Token burn</h3>${loading()}</div>
     <div class="card section">
       <h3>${icon('clock')}When you work<span class="sp"></span><span class="chip">${icon('flame')}${DAYS[ins.peakDay]}</span><span class="chip">${icon('clock')}${String(ins.peakHour).padStart(2, '0')}:00</span></h3>
       ${ins.heat.flat().some(Boolean) ? heatmap(ins.heat) : empty('clock', 'No activity yet')}
@@ -72,7 +73,75 @@ pages.insights = async main => {
           <span class="chip">${usd(s.cost)}</span>
         </div>`).join('') || empty('coins', 'No sessions')}</div></div>
     </div>`
+  loadBurn()
 }
+
+const KIND_ICON = { context: 'file', memory: 'brain', skills: 'sparkles', skill: 'sparkles', plugin: 'plug', mcp: 'puzzle', hook: 'zap' }
+const LEVEL = { high: ['bad', 'High'], mid: ['', 'Medium'], low: ['ok', 'Low'] }
+const k = n => n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n)
+
+function burnAction(a) {
+  if (!a) return ''
+  const data = Object.entries(a).filter(([key]) => key !== 'label' && key !== 'act').map(([key, v]) => `data-${key}="${esc(v)}"`).join(' ')
+  return `<button class="btn sm ${a.act.startsWith('burn') ? 'danger' : ''}" data-act="${a.act}" ${data}>${esc(a.label)}</button>`
+}
+
+function burnRow(f) {
+  const [cls, label] = LEVEL[f.level]
+  return `<div class="item burn-row">
+    <span class="burn-lvl ${f.level}" title="${label}"></span>
+    ${icon(KIND_ICON[f.kind] || 'wrench', 'muted')}
+    <div class="col" style="flex:1;min-width:0"><span class="ellipsis"><b>${esc(f.title)}</b>${f.agent !== 'claude' ? ` · ${esc(agentName(f.agent))}` : ''}</span><span class="small muted ellipsis" title="${esc(f.detail)}">${esc(f.detail)}</span><span class="small burn-tip">${esc(f.tip)}</span></div>
+    ${f.tokens ? `<span class="chip ${cls}" title="Estimated tokens">~${k(f.tokens)} / ${f.per}</span>` : f.unused ? '<span class="chip bad">unused</span>' : ''}
+    ${burnAction(f.action)}
+  </div>`
+}
+
+let burnAll = false
+
+async function loadBurn() {
+  const el = $('#burn')
+  const b = await api('/api/burn').catch(e => ({ error: e.message }))
+  if (!el?.isConnected) return
+  if (b.error) return (el.innerHTML = `<h3>${icon('flame')}Token burn</h3>${empty('alert', b.error)}`)
+  const shown = burnAll ? b.findings : b.findings.filter(f => f.level !== 'low').slice(0, 8)
+  const hidden = b.findings.length - shown.length
+  el.innerHTML = `<h3>${icon('flame')}Token burn<span class="sp"></span>
+      ${b.baseline.map(x => `<span class="chip" title="Median context at the first turn, ${x.sessions} sessions in 30 days">${dot(x.agent)}starts at ~${k(x.median)}</span>`).join('')}
+      ${b.staticTokens ? `<span class="chip bad" title="Fixable tokens loaded every session">${icon('flame')}~${k(b.staticTokens)} fixable</span>` : ''}
+    </h3>
+    ${b.tips.map(t => `<div class="burn-tipbox ${t.level}">${icon('alert')}<span>${esc(t.text)}</span></div>`).join('')}
+    <div class="grid g2" style="margin-top:10px">
+      <div><div class="pp-title">${icon('layers')}Loaded every session</div>
+        <div class="list">${shown.map(burnRow).join('') || empty('check', 'Nothing heavy')}</div>
+        ${hidden > 0 || burnAll ? `<button class="btn sm" data-act="burnMore" style="margin-top:8px">${burnAll ? 'Show less' : `Show ${hidden} more`}</button>` : ''}
+      </div>
+      <div><div class="pp-title">${icon('wrench')}Tool output · 30 days</div>
+        ${b.tools.length ? `<div class="list">${b.tools.map(t => `<div class="item burn-row">
+          <div class="col" style="flex:1;min-width:0"><span class="ellipsis mono" title="${esc(t.name)}">${esc(t.name)}</span><span class="small muted">${fmt(t.calls)} calls · ~${k(t.perCall)} per call</span><span class="small burn-tip">${esc(t.tip)}</span></div>
+          <span class="chip">~${k(t.tokens)}</span>
+        </div>`).join('')}</div>` : empty('wrench', b.scanned ? 'No heavy tools' : 'Rescanning sessions')}
+      </div>
+    </div>`
+}
+
+on('burnMore', () => {
+  burnAll = !burnAll
+  loadBurn()
+})
+on('burnPlugin', async el => {
+  if (!await confirmBox('Disable plugin', `Turn off ${el.dataset.id}? You can turn it back on in Extensions.`, 'Disable')) return
+  await run(api('/api/plugins/toggle', { method: 'POST', body: { id: el.dataset.id, enabled: false } }), 'Plugin disabled')
+  loadBurn()
+})
+on('burnMcp', async el => {
+  if (!await confirmBox('Disable MCP server', `Turn off ${el.dataset.name}? You can turn it back on in Extensions.`, 'Disable')) return
+  await run(api('/api/mcp/toggle', { method: 'POST', body: { agent: el.dataset.agent, name: el.dataset.name, enabled: false } }), 'Server disabled')
+  loadBurn()
+})
+on('page', el => {
+  location.hash = `#/${el.dataset.page}`
+})
 
 on('settings', async () => {
   const s = await api('/api/settings')

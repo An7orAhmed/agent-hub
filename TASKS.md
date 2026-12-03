@@ -99,3 +99,6 @@
 - [x] Done and failed runs and tasks play a tung sound, show a system notification when the tab is in background, toast when in front (public/notify.js)
 - [x] Files tab search bar (fuzzy, skips heavy folders, ⌘P to focus)
 - [x] Projects page uses the same project list as Home (/api/projects/known)
+- [x] Token burn card on Insights: startup context per agent, context files, skills, duplicate skills, plugins, MCP servers, hooks, heavy tool outputs, with one click disable or open (lib/burn.js)
+- [x] Skills list skips hidden folders like .trash
+- [x] Toasts bottom center with deeper shadow

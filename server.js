@@ -22,6 +22,7 @@ import { createRun, reply, stopRun, deleteRun, listRuns, getRun, runOptions, ini
 import { handleUpgrade, broadcast, clientCount } from './lib/ws.js'
 import { workspace, suggest, scanComputer, importProjects, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
 import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll, cleanupOrphans } from './lib/procs.js'
+import { burn } from './lib/burn.js'
 import { listDir, readFile, rawFile, writeFile, searchFiles } from './lib/fsbrowse.js'
 import { scanProject, cleanProject } from './lib/projclean.js'
 import { scanCleaner, runCleaner } from './lib/cleaner.js'
@@ -90,6 +91,7 @@ route('POST', '/api/caveman/mode', ({ body }) => setCavemanMode(body.mode))
 
 route('GET', '/api/insights', () => insights())
 route('GET', '/api/budgets', () => budgets())
+route('GET', '/api/burn', () => burn())
 route('GET', '/api/live', () => live())
 route('GET', '/api/tracker', () => logs())
 route('POST', '/api/tracker/toggle', ({ body }) => toggleFollowup(body.file, body.line, body.done))
