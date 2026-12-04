@@ -5,6 +5,7 @@ import { subscribe, getRunMeta, ACTIVE, markRead } from './live.js'
 import { md } from './md.js'
 import { askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach, filesHtml } from './attach.js'
+import { prefs } from './prefs.js'
 
 export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
@@ -59,11 +60,38 @@ function headHtml(r, { compact = false } = {}) {
       <span class="small muted ellipsis">${esc(shortPath(r.project))} · ${esc(r.providerName)}${r.model ? ` · ${esc(r.model)}` : ''}</span></div>
     ${compact ? '' : `<span class="chip hide-sm">${icon('settings')}${esc(PERM_LABELS[r.agent]?.[r.permission] || r.permission)}</span>${r.worktree ? `<span class="chip hide-sm" title="Isolated worktree">${icon('branch')}</span>` : ''}`}
     <span class="chip" data-elapsed="${r.id}">${icon('clock')}${elapsed(r)}</span>
+    ${cacheChip(r)}
     ${r.cost ? `<span class="chip">${usd(r.cost)}</span>` : tokensOf(r) ? `<span class="chip">${fmt(tokensOf(r))}</span>` : ''}
     ${statusChip(r)}
     ${active ? `<button class="btn sm icon danger" data-act="runStop" data-id="${r.id}" title="Stop">${icon('stop')}</button>` : `<button class="btn sm icon" data-act="runDelete" data-id="${r.id}" title="Delete">${icon('trash')}</button>`}
   </div>`
 }
+
+const clock = ms => {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+const cacheLeft = c => c?.at ? c.at + prefs().cacheMinutes * 60000 - Date.now() : -1
+const cacheOf = r => !ACTIVE.has(r.status) && r.sessionId && r.cache?.tokens ? r.cache : null
+const burnText = c => `${fmt(c.tokens)} tokens${c.cold != null ? ` ≈ ${usd(c.cold)}` : ''}`
+
+function cacheChip(r) {
+  const c = cacheOf(r)
+  if (!c) return ''
+  const left = cacheLeft(c)
+  if (left > 0) return `<span class="chip ${left < 60000 ? 'warn' : 'on'}" data-cache="${r.id}" title="Prompt cache warm, replies are cheap${c.warm != null ? ` (${usd(c.warm)})` : ''}">${icon('flame')}${clock(left)}</span>`
+  return `<span class="chip warn" data-cache="${r.id}" title="Cache expired. Next reply re-reads ${burnText(c)}">${icon('alert')}${fmt(c.tokens)}${c.cold != null ? ` · ${usd(c.cold)}` : ''}</span>`
+}
+
+function cacheWarn(c) {
+  if (!c) return ''
+  const left = cacheLeft(c)
+  if (left > 60000) return ''
+  if (left > 0) return `${icon('timer')}<span>Cache expires in <b>${clock(left)}</b>, reply now to keep it warm</span>`
+  return `${icon('alert')}<span>Cache expired · next reply burns <b>${burnText(c)}</b>${c.warm != null ? ` <span class="muted">(warm ${usd(c.warm)})</span>` : ''}</span>`
+}
+
+const cacheWarnHtml = r => `<div class="cache-warn" data-cachewarn="${r.id}">${cacheWarn(cacheOf(r))}</div>`
 
 const canReply = r => !ACTIVE.has(r.status) && Boolean(r.sessionId)
 const replyHint = r => ACTIVE.has(r.status) ? (r.status === 'queued' ? 'Queued, type your next message' : 'Working, type your next message') : r.sessionId ? 'Reply' : 'No session to continue'
@@ -71,6 +99,7 @@ const replyHint = r => ACTIVE.has(r.status) ? (r.status === 'queued' ? 'Queued, 
 function replyHtml(r) {
   const open = ACTIVE.has(r.status) || r.sessionId
   return `<form class="run-reply" data-id="${r.id}">
+    ${cacheWarnHtml(r)}
     ${attachList()}
     ${attachButton()}
     <textarea rows="1" placeholder="${replyHint(r)}" ${open ? '' : 'disabled'}></textarea>
@@ -127,6 +156,7 @@ function refreshPanel(id) {
     const ta = $('textarea', form)
     ta.placeholder = replyHint(r)
     ta.disabled = !(ACTIVE.has(r.status) || r.sessionId)
+    $('.cache-warn', form).innerHTML = cacheWarn(cacheOf(r))
     $('.send-btn', form).disabled = !canReply(r)
   })
 }
@@ -199,6 +229,16 @@ setInterval(() => {
     const r = getRunMeta(el.dataset.elapsed)
     if (r && ACTIVE.has(r.status)) el.innerHTML = `${icon('clock')}${elapsed(r)}`
   })
+  $$('[data-cache]').forEach(el => {
+    const r = getRunMeta(el.dataset.cache)
+    const html = r ? cacheChip(r) : ''
+    if (html !== el.outerHTML) el.outerHTML = html
+  })
+  $$('[data-cachewarn]').forEach(el => {
+    const r = getRunMeta(el.dataset.cachewarn)
+    const html = r ? cacheWarn(cacheOf(r)) : ''
+    if (html !== el.innerHTML) el.innerHTML = html
+  })
 }, 1000)
 
 on('runOpen', el => openRunDrawer(el.dataset.id))
@@ -239,7 +279,8 @@ export async function openNewRun(prefill = {}) {
     <div class="row" style="gap:16px;flex-wrap:wrap">
       <label class="row small" style="gap:8px"><button type="button" class="switch" id="rworktree"></button>${icon('branch')}Isolated worktree</label>
       <label class="row small" style="gap:8px;flex:1;min-width:220px" id="rresumewrap">${icon('history')}<select id="rresume" style="height:32px"></select></label>
-    </div>`, `<label class="small muted row" style="gap:6px;order:-1;margin-right:auto" title="Runs at once">${icon('zap')}<select id="rparallel" style="width:64px;height:34px">${[1, 2, 3, 4, 5, 6, 8].map(n => `<option ${n === o.maxParallel ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button type="button" class="btn" data-act="providers">${icon('globe')}<span class="hide-sm">Providers</span></button><button class="btn primary" id="ok">${icon('play')}Start</button>`)
+    </div>
+    <div class="cache-warn" id="rcache"></div>`, `<label class="small muted row" style="gap:6px;order:-1;margin-right:auto" title="Runs at once">${icon('zap')}<select id="rparallel" style="width:64px;height:34px">${[1, 2, 3, 4, 5, 6, 8].map(n => `<option ${n === o.maxParallel ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button type="button" class="btn" data-act="providers">${icon('globe')}<span class="hide-sm">Providers</span></button><button class="btn primary" id="ok">${icon('play')}Start</button>`)
   $('#rparallel', m).addEventListener('change', e => run(api('/api/settings', { method: 'PUT', body: { maxParallel: Number(e.target.value) } }), `Up to ${e.target.value} at once`))
   m.classList.add('wide')
   const rowsEl = $('#rrows', m)
@@ -260,6 +301,16 @@ export async function openNewRun(prefill = {}) {
     const sid = s => s.agent === 'claude' ? (s.file || '').split('/').pop().replace(/\.jsonl$/, '') : s.session
     $('#rresume', m).innerHTML = `<option value="">New session</option>${list.map(s => `<option value="${esc(sid(s))}" ${sid(s) === current ? 'selected' : ''}>↻ ${esc((s.title || s.firstPrompt || 'Session').slice(0, 60))} · ${ago(s.end)}</option>`).join('')}${current && !list.some(s => sid(s) === current) ? `<option value="${esc(current)}" selected>↻ ${esc(current.slice(0, 12))}…</option>` : ''}`
   }
+  const resumeInfo = async () => {
+    const box = $('#rcache', m)
+    const sid = $('#rresume', m).value
+    const all = $$('[data-row]', m)
+    box.innerHTML = ''
+    if (!sid || all.length !== 1) return
+    const c = await api(`/api/sessions/${rowValue(all[0]).agent}/context?id=${encodeURIComponent(sid)}`).catch(() => null)
+    if ($('#rresume', m).value === sid && c) box.innerHTML = cacheWarn(c)
+  }
+  $('#rresume', m).addEventListener('change', resumeInfo)
   rowsEl.addEventListener('change', e => {
     const row = e.target.closest('[data-row]')
     if (e.target.dataset.f === 'agent' || e.target.dataset.f === 'providerId') {
@@ -284,8 +335,12 @@ export async function openNewRun(prefill = {}) {
     wt.classList.toggle('on')
   }
   if (prefill.worktree) wt.classList.add('on')
-  $('#rproject', m).addEventListener('change', sync)
+  $('#rproject', m).addEventListener('change', () => {
+    sync()
+    resumeInfo()
+  })
   sync()
+  resumeInfo()
   $('#rprompt', m).focus()
   const files = bindAttach({ button: $('.attach-btn', m), list: $('.attach-list', m), field: $('#rprompt', m), items: prefill.files || [] })
   $('#ok', m).onclick = async () => {

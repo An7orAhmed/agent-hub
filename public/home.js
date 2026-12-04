@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { $, $$, esc, api, ago, bytes, run, modal, drawer, closeLayer, empty, toast, confirmBox } from './core.js'
+import { $, $$, esc, api, ago, bytes, run, modal, drawer, closeLayer, empty, toast, confirmBox, loading } from './core.js'
 import { on, state, dot, pages } from './shared.js'
 import { typeBadge } from './types.js'
 import { createCanvas } from './canvas.js'
@@ -733,12 +733,14 @@ async function followTemplate(job) {
 }
 
 on('homeAdd', async () => {
-  const [list, templates] = await Promise.all([api('/api/workspace/suggest').catch(() => []), api('/api/templates').catch(() => [])])
   const mode = state.ui.addMode || 'folder'
   const m = modal('Add project', `
     <div class="tabs" style="margin-bottom:14px"><button type="button" class="tab ${mode === 'folder' ? 'on' : ''}" data-mode="folder">${icon('folder')}<span>Folder</span></button><button type="button" class="tab ${mode === 'template' ? 'on' : ''}" data-mode="template">${icon('sparkles')}<span>Template</span></button></div>
-    <div id="addbody"></div>`, `<button class="btn primary" id="addok"></button>`)
+    <div id="addbody">${loading()}</div>`, `<button class="btn primary" id="addok" disabled>${icon('plus')}Add</button>`)
   m.classList.add('wide')
+  const [list, templates] = await Promise.all([api('/api/workspace/suggest').catch(() => []), api('/api/templates').catch(() => [])])
+  if (!m.isConnected) return
+  $('#addok', m).disabled = false
   const show = which => {
     state.ui.addMode = which
     $$('[data-mode]', m).forEach(t => t.classList.toggle('on', t.dataset.mode === which))

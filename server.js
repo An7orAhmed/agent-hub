@@ -23,6 +23,7 @@ import { handleUpgrade, broadcast, clientCount } from './lib/ws.js'
 import { workspace, suggest, scanComputer, importProjects, system, knownProjects, pinProject, hideProject, saveCustomCommand, deleteCustomCommand, openProject, devices } from './lib/workspace.js'
 import { startProc, stopProc, inputProc, removeProc, listProcs, getProc, stopAll, cleanupOrphans } from './lib/procs.js'
 import { burn } from './lib/burn.js'
+import { sessionContext } from './lib/promptcache.js'
 import { saveAttachment, rawAttachment, pruneAttachments } from './lib/attachments.js'
 import { listDir, readFile, rawFile, writeFile, searchFiles } from './lib/fsbrowse.js'
 import { scanProject, cleanProject, deleteProjectFolder } from './lib/projclean.js'
@@ -83,6 +84,7 @@ route('POST', '/api/catalog/marketplaces', ({ body }) => addMarketplace(body.sou
 route('POST', '/api/catalog/marketplaces/update', () => updateMarketplaces())
 route('GET', '/api/sessions', () => listSessions())
 route('GET', '/api/sessions/:agent/transcript', ({ params, query }) => transcript(params.agent, query.get('id') || ''))
+route('GET', '/api/sessions/:agent/context', ({ params, query }) => sessionContext(params.agent, query.get('id') || ''))
 route('GET', '/api/prompts', () => prompts())
 route('GET', '/api/usage', () => usage())
 route('POST', '/api/rescan', async () => {
@@ -272,6 +274,7 @@ server.on('upgrade', (req, socket) => {
 })
 
 await initRuns()
+listTemplates().catch(() => {})
 pruneAttachments().catch(() => {})
 await cleanupOrphans()
 for (const signal of ['SIGTERM', 'SIGINT']) {

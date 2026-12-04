@@ -36,10 +36,15 @@ function render(main) {
         ${row('list', 'Max shown', `<select id="prefmax">${[1, 3, 5, 8].map(n => `<option value="${n}" ${n === p.maxToasts ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
         ${row('eye', 'Preview', `<button class="btn sm" data-act="prefPreview">${icon('play')}Show</button>`)}
       </div>
+      <div class="card">
+        <h3>${icon('flame')}Prompt cache</h3>
+        ${row('timer', 'Expires after', `<select id="prefcache">${[5, 60].map(n => `<option value="${n}" ${n === p.cacheMinutes ? 'selected' : ''}>${n} min</option>`).join('')}</select>`)}
+      </div>
     </div>`
   $('#prefvol', main).addEventListener('input', e => setPref('volume', Number(e.target.value)))
   $('#prefvol', main).addEventListener('change', () => tung(true))
   $('#prefsec', main).addEventListener('change', e => setPref('dismissSeconds', Number(e.target.value)))
+  $('#prefcache', main).addEventListener('change', e => setPref('cacheMinutes', Number(e.target.value)))
   $('#prefmax', main).addEventListener('change', e => setPref('maxToasts', Number(e.target.value)))
 }
 

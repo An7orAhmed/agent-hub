@@ -11,7 +11,8 @@ export const DEFAULTS = {
   stack: true,
   autoDismiss: true,
   dismissSeconds: 4,
-  maxToasts: 5
+  maxToasts: 5,
+  cacheMinutes: 5
 }
 
 let cache = null

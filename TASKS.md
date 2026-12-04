@@ -118,3 +118,5 @@
 - [x] Visual conflict resolver with save and stage
 - [x] Browser check on a demo repo with real conflicts
 - [x] Follow-ups from project docs: open items in plan files, FOLLOWUPS.md or NEXT.md, and Follow-ups or Next steps sections in root, docs/ and doc/ markdown, shown in Tasks tab and project page with a file chip, tick writes back
+- [x] Prompt cache indicator in run chat: warm countdown chip, expired chip with restore token burn and cost, warning above reply, resume warning in New run (lib/promptcache.js), cache minutes in Settings
+- [x] Add project dialog opens instantly, tool lookup in one shell with background refresh and startup warmup
