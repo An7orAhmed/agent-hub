@@ -34,6 +34,7 @@ function eventHtml(e, agent) {
   if (e.kind === 'plan') return `<div class="msg meta">${e.items.map(i => `${i.done ? '☑' : '☐'} ${esc(i.text)}`).join('<br>')}</div>`
   if (e.kind === 'init') return `<div class="run-meta">${icon('zap')}${esc(e.model || 'default model')}${e.cwd ? ` · ${esc(e.cwd)}` : ''}</div>`
   if (e.kind === 'done') return `<div class="run-meta">${icon('check')}Turn done${e.cost ? ` · ${usd(e.cost)}` : ''}${e.ms ? ` · ${(e.ms / 1000).toFixed(1)}s` : ''}</div>`
+  if (e.kind === 'compact') return `<div class="run-meta">${icon('layers')}Compacted ${fmt(e.before)} → ${fmt(e.after)}</div>`
   if (e.kind === 'status') return `<div class="run-meta">${icon('stop')}${esc(e.text)}</div>`
   if (e.kind === 'log') return `<div class="msg meta">${esc(e.text)}</div>`
   return ''
@@ -86,15 +87,19 @@ function cacheChip(r) {
   return `<span class="chip warn" data-cache="${r.id}" title="Cache expired. Next reply re-reads ${burnText(c)}">${icon('alert')}${fmt(c.tokens)}${c.cold != null ? ` · ${usd(c.cold)}` : ''}</span>`
 }
 
-function cacheWarn(c) {
+const BIG_CHAT = 200000
+const compactBtn = (c, id) => id && c.tokens >= BIG_CHAT ? `<button type="button" class="btn sm" data-act="runCompact" data-id="${id}" title="Summarize the chat so each reply re-reads less">${icon('layers')}Compact</button>` : ''
+
+function cacheWarn(c, id) {
   if (!c) return ''
   const left = cacheLeft(c)
-  if (left > 60000 || (left > 0 && keptTill(c))) return ''
-  if (left > 0) return `${icon('timer')}<span>Cache expires in <b>${clock(left)}</b>, reply now to keep it warm</span>`
-  return `${icon('alert')}<span>Cache expired · next reply burns <b>${burnText(c)}</b>${c.warm != null ? ` <span class="muted">(warm ${usd(c.warm)})</span>` : ''}</span>`
+  const big = c.tokens >= BIG_CHAT
+  if (left > 60000 || (left > 0 && keptTill(c))) return big ? `${icon('layers')}<span>Big chat · <b>${fmt(c.tokens)}</b> re-read each reply</span>${compactBtn(c, id)}` : ''
+  if (left > 0) return `${icon('timer')}<span>Cache expires in <b>${clock(left)}</b>, reply now to keep it warm</span>${compactBtn(c, id)}`
+  return `${icon('alert')}<span>Cache expired · next reply burns <b>${burnText(c)}</b>${c.warm != null ? ` <span class="muted">(warm ${usd(c.warm)})</span>` : ''}</span>${compactBtn(c, id)}`
 }
 
-const cacheWarnHtml = r => `<div class="cache-warn" data-cachewarn="${r.id}">${cacheWarn(cacheOf(r))}</div>`
+const cacheWarnHtml = r => `<div class="cache-warn" data-cachewarn="${r.id}">${cacheWarn(cacheOf(r), r.id)}</div>`
 
 const canReply = r => !ACTIVE.has(r.status) && Boolean(r.sessionId)
 const replyHint = r => ACTIVE.has(r.status) ? (r.status === 'queued' ? 'Queued, type your next message' : 'Working, type your next message') : r.sessionId ? 'Reply' : 'No session to continue'
@@ -159,7 +164,7 @@ function refreshPanel(id) {
     const ta = $('textarea', form)
     ta.placeholder = replyHint(r)
     ta.disabled = !(ACTIVE.has(r.status) || r.sessionId)
-    $('.cache-warn', form).innerHTML = cacheWarn(cacheOf(r))
+    $('.cache-warn', form).innerHTML = cacheWarn(cacheOf(r), id)
     $('.send-btn', form).disabled = !canReply(r)
   })
 }
@@ -239,12 +244,13 @@ setInterval(() => {
   })
   $$('[data-cachewarn]').forEach(el => {
     const r = getRunMeta(el.dataset.cachewarn)
-    const html = r ? cacheWarn(cacheOf(r)) : ''
+    const html = r ? cacheWarn(cacheOf(r), r.id) : ''
     if (html !== el.innerHTML) el.innerHTML = html
   })
 }, 1000)
 
 on('runOpen', el => openRunDrawer(el.dataset.id))
+on('runCompact', el => run(api(`/api/runs/${el.dataset.id}/reply`, { method: 'POST', body: { text: '/compact' } }), 'Compacting'))
 on('runStop', el => run(api(`/api/runs/${el.dataset.id}/stop`, { method: 'POST' }), 'Stopping'))
 on('runDelete', async el => {
   if (!await confirmBox('Delete run', 'Delete this run and its log? The agent session stays in History.')) return

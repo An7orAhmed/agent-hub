@@ -130,3 +130,4 @@
 - [x] Chat panel opens when an AI chat starts from the project panel
 - [x] Think level picker for Claude and Codex runs
 - [x] Appearance settings: Dark, Light and JARVIS themes, JARVIS HUD color swatches plus custom, default cyan, top bar button cycles themes (public/appearance.js)
+- [x] Token burn fixes: run cost uses the change in Claude's running total (logs as fallback), old run costs repaired from session logs, cache engine prices pings from usage and follows each chat's real cache TTL (1h), Compact button for chats over 200K, compact shown in chat

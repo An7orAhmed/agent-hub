@@ -114,7 +114,7 @@ function sessionRow(s) {
   const left = s.until ? (s.until - Date.now()) / 3600000 : 0
   return `<div class="eng-row">
     <span class="chip ${s.warm ? (s.until ? 'on' : '') : 'warn'}" title="${s.warm ? 'Warm' : 'Expired'}">${icon(s.until && s.warm ? 'zap' : s.warm ? 'flame' : 'alert')}</span>
-    <span class="col eng-name"><span class="ellipsis">${esc(s.title)}</span><span class="small muted">${fmt(s.tokens)} tokens · ${esc(s.model.replace(/^claude-/, ''))}</span></span>
+    <span class="col eng-name"><span class="ellipsis">${esc(s.title)}</span><span class="small muted">${fmt(s.tokens)} tokens · ${esc(s.model.replace(/^claude-/, ''))} · ${s.ttl >= 60 ? '1h' : `${s.ttl}m`} cache</span></span>
     <span class="eng-num" title="Per ping">${usd(s.ping)}</span>
     <span class="eng-num" title="Per hour">${usd(s.hour)}</span>
     <span class="eng-num ${s.until && s.rest > s.cold ? 'warn-t' : ''}" title="Rest of window${s.until ? ` · ${hours(left)} left` : ''}${s.spent ? ` · spent ${usd(s.spent)}` : ''}">${s.until ? usd(s.rest) : '–'}</span>
@@ -135,7 +135,7 @@ async function loadEngine() {
     <div class="grid g2 eng-grid">
       <div>
         ${row('power', 'Keep cache warm', `<button type="button" class="switch ${c.enabled ? 'on' : ''}" data-act="engToggle"></button>`)}
-        ${row('timer', 'Claude cache TTL', select('engttl', e.options.ttls, c.ttl, v => v >= 60 ? '1 hour' : `${v} min`))}
+        ${row('timer', 'Fallback cache TTL', select('engttl', e.options.ttls, c.ttl, v => v >= 60 ? '1 hour' : `${v} min`))}
         ${row('clock', 'Keep warm for', select('enghours', e.options.hours, c.hours, v => `${v}h`))}
         ${row('coins', 'Daily cap', select('engcap', CAPS, c.cap, v => v ? `$${v}` : 'None'))}
         ${row('target', 'Stop at break even', `<button type="button" class="switch ${c.breakEven ? 'on' : ''}" data-act="engBreakEven"></button>`)}
