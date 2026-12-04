@@ -127,7 +127,7 @@ function bindReply(root) {
     })
     ta.addEventListener('input', () => {
       ta.style.height = 'auto'
-      ta.style.height = `${Math.min(160, ta.scrollHeight)}px`
+      ta.style.height = `${Math.min(160, ta.scrollHeight + 2)}px`
     })
     form.addEventListener('submit', async e => {
       e.preventDefault()
