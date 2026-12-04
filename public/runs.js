@@ -10,6 +10,7 @@ export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
   codex: { auto: 'Auto review', 'read-only': 'Read only', 'workspace-write': 'Workspace', full: 'Full access' }
 }
+export const effortSelect = (o, agent, value = '', name = 'data-f="effort"') => `<select ${name} title="Think level" style="width:auto"><option value="">${esc('Think: default')}</option>${(o?.efforts?.[agent] || []).map(x => `<option value="${x}" ${x === value ? 'selected' : ''}>${esc(`Think: ${x}`)}</option>`).join('')}</select>`
 const STATUS = { queued: ['on', 'clock'], running: ['on', 'refresh'], done: ['ok', 'check'], failed: ['bad', 'alert'], stopped: ['', 'stop'], interrupted: ['bad', 'alert'] }
 const events = new Map()
 const drafts = new Map()
@@ -57,7 +58,7 @@ function headHtml(r, { compact = false } = {}) {
     ${dot(r.agent)}
     <div class="col" style="flex:1;min-width:0"><b class="ellipsis" title="${esc(r.title)}">${esc(r.title)}</b>
       <span class="small muted ellipsis">${esc(shortPath(r.project))} · ${esc(r.providerName)}${r.model ? ` · ${esc(r.model)}` : ''}</span></div>
-    ${compact ? '' : `<span class="chip hide-sm">${icon('settings')}${esc(PERM_LABELS[r.agent]?.[r.permission] || r.permission)}</span>${r.worktree ? `<span class="chip hide-sm" title="Isolated worktree">${icon('branch')}</span>` : ''}`}
+    ${compact ? '' : `<span class="chip hide-sm">${icon('settings')}${esc(PERM_LABELS[r.agent]?.[r.permission] || r.permission)}</span>${r.effort ? `<span class="chip hide-sm" title="Think level">${icon('sparkles')}${esc(r.effort)}</span>` : ''}${r.worktree ? `<span class="chip hide-sm" title="Isolated worktree">${icon('branch')}</span>` : ''}`}
     <span class="chip" data-elapsed="${r.id}">${icon('clock')}${elapsed(r)}</span>
     ${cacheChip(r)}
     ${r.cost ? `<span class="chip">${usd(r.cost)}</span>` : tokensOf(r) ? `<span class="chip">${fmt(tokensOf(r))}</span>` : ''}
@@ -264,6 +265,7 @@ function agentRow(o, row = {}) {
     <input class="input mono" data-f="model" list="models-${agent}-${provider?.id}" value="${esc(model)}" placeholder="${esc(def ? `${def}` : 'default model')}">
     <datalist id="models-${agent}-${provider?.id}">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
     <select data-f="permission">${o.permissions[agent].map(p => `<option value="${p}" ${p === (row.permission || 'auto') ? 'selected' : ''}>${esc(PERM_LABELS[agent][p])}</option>`).join('')}</select>
+    ${effortSelect(o, agent, row.effort)}
     <button type="button" class="btn sm icon" data-rm title="Remove">${icon('x')}</button>
   </div>`
 }

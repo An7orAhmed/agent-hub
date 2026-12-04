@@ -126,3 +126,6 @@
 - [x] Local cache engine with settings card and live cost table
 - [ ] Browser check of full screen editor and settings card
 - [ ] Confirm a real ping reports a cache hit (read > write) on a warm chat
+- [x] Canvas keeps its place when leaving home with the side dock open
+- [x] Chat panel opens when an AI chat starts from the project panel
+- [x] Think level picker for Claude and Codex runs

@@ -497,9 +497,10 @@ pages.home = async main => {
   </div>`
   main.classList.add('canvas-page')
   const restore = savedView
-  canvas = createCanvas($('#vp'), $('#world'), {
+  const vp = $('#vp')
+  canvas = createCanvas(vp, $('#world'), {
     onMove: v => {
-      savedView = { ...v }
+      if (vp.clientWidth) savedView = { ...v, x: v.x - vp.clientWidth / 2 }
     },
     onDrag: (id, x, y) => {
       if (!id.startsWith('p:') && !id.startsWith('g:')) return
@@ -568,7 +569,7 @@ pages.home = async main => {
     setTimeout(() => loader.remove(), 350)
   }
   if (restore) {
-    Object.assign(canvas.view, restore)
+    Object.assign(canvas.view, restore, { x: restore.x + vp.clientWidth / 2 })
     canvas.apply()
   } else canvas.fit(bbox())
   if (state.ui.homeSel) openPanel(state.ui.homeSel)

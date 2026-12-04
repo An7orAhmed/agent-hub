@@ -2,7 +2,7 @@ import { icon } from './icons.js'
 import { $, $$, esc, api, debounce, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
 import { on, state, dot, agentName, fullBtn, wrapBtn, bindWrap, syncFullBtns } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
-import { openNewRun, openRunDrawer, PERM_LABELS } from './runs.js'
+import { openNewRun, openRunDrawer, PERM_LABELS, effortSelect } from './runs.js'
 import { typeBadge } from './types.js'
 import { createEditor, askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach } from './attach.js'
@@ -364,6 +364,7 @@ async function aiTab(p, body) {
         <select name="agent" style="width:auto">${['claude', 'codex'].map(a => `<option value="${a}" ${a === agent ? 'selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select>
         <input class="input mono" name="model" list="ppmodels" placeholder="${esc(opts?.defaults[agent] || 'default model')}" style="flex:1;min-width:120px"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
         <select name="permission" style="width:auto">${(opts?.permissions[agent] || ['auto']).map(x => `<option value="${x}">${esc(PERM_LABELS[agent][x])}</option>`).join('')}</select>
+        ${effortSelect(opts, agent, state.ui.ppEffort?.[agent] || '', 'name="effort"')}
       </div>
       <div class="row" style="gap:8px">
         <label class="small row" style="gap:6px"><input type="checkbox" name="worktree">${icon('branch')}Worktree</label>
@@ -386,6 +387,9 @@ async function aiTab(p, body) {
   ta.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') form.requestSubmit()
   })
+  form.effort.addEventListener('change', () => {
+    state.ui.ppEffort = { ...state.ui.ppEffort, [form.agent.value]: form.effort.value }
+  })
   form.agent.addEventListener('change', () => {
     state.ui.ppAgent = form.agent.value
     aiTab(p, body)
@@ -393,13 +397,14 @@ async function aiTab(p, body) {
   form.addEventListener('submit', async e => {
     e.preventDefault()
     if (files.busy()) return toast('Still uploading', 'bad')
-    const body = { project: p.path, prompt: ta.value, attachments: files.paths(), worktree: form.worktree.checked, agents: [{ agent: form.agent.value, model: form.model.value.trim(), permission: form.permission.value }] }
+    const body = { project: p.path, prompt: ta.value, attachments: files.paths(), worktree: form.worktree.checked, agents: [{ agent: form.agent.value, model: form.model.value.trim(), permission: form.permission.value, effort: form.effort.value }] }
     const out = await run(api('/api/runs', { method: 'POST', body }), 'Agent started').catch(() => null)
     if (!out) return
     state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: '' }
     files.clear()
     ta.value = ''
     renderBody(p)
+    openRunDrawer(out[0].id)
   })
   ta.focus()
 }
@@ -465,17 +470,17 @@ async function readerView(p, rel, body) {
   body.innerHTML = bar + `<article class="reader md">${md(f.content)}</article>`
 }
 
-async function startStudyRun(p, prompt, open) {
+async function startStudyRun(p, prompt) {
   const out = await run(api('/api/runs', { method: 'POST', body: { project: p.path, prompt, agents: [{ agent: state.ui.ppAgent || 'claude' }] } }), 'Agent started').catch(() => null)
   if (!out) return
-  if (open) openRunDrawer(out[0].id)
-  else renderBody(p)
+  renderBody(p)
+  openRunDrawer(out[0].id)
 }
 
 on('ppStudyAct', el => {
   const p = project()
   const a = STUDY_ACTIONS.find(x => x[0] === el.dataset.id)
-  if (p && a) startStudyRun(p, a[3], a[0] === 'quiz')
+  if (p && a) startStudyRun(p, a[3])
 })
 on('ppRead', el => {
   const p = project()
