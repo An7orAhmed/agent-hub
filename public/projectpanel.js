@@ -360,11 +360,11 @@ async function aiTab(p, body) {
   body.innerHTML = `<form id="ppai" class="col" style="gap:8px">
       <textarea class="pp-prompt" rows="5" placeholder="What should the agent do in ${esc(p.name)}?">${esc(state.ui.ppDraft?.[p.path] || '')}</textarea>
       ${attachList()}
-      <div class="row" style="gap:6px;flex-wrap:wrap">
-        <select name="agent" style="width:auto">${['claude', 'codex'].map(a => `<option value="${a}" ${a === agent ? 'selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select>
-        <input class="input mono" name="model" list="ppmodels" placeholder="${esc(opts?.defaults[agent] || 'default model')}" style="flex:1;min-width:120px"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
-        <select name="permission" style="width:auto">${(opts?.permissions[agent] || ['auto']).map(x => `<option value="${x}">${esc(PERM_LABELS[agent][x])}</option>`).join('')}</select>
-        ${effortSelect(opts, agent, state.ui.ppEffort?.[agent] || '', 'name="effort"')}
+      <div class="pp-aiopts">
+        <select name="agent">${['claude', 'codex'].map(a => `<option value="${a}" ${a === agent ? 'selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select>
+        <input class="input mono" name="model" list="ppmodels" placeholder="${esc(opts?.defaults[agent] || 'Model')}"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+        <select name="permission" title="Permission">${(opts?.permissions[agent] || ['auto']).map(x => `<option value="${x}">${esc(PERM_LABELS[agent][x])}</option>`).join('')}</select>
+        <label class="pp-think" title="Think level">${icon('sparkles')}${effortSelect(opts, agent, state.ui.ppEffort?.[agent] || '', 'name="effort"')}</label>
       </div>
       <div class="row" style="gap:8px">
         <label class="small row" style="gap:6px"><input type="checkbox" name="worktree">${icon('branch')}Worktree</label>

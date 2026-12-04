@@ -10,7 +10,7 @@ export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
   codex: { auto: 'Auto review', 'read-only': 'Read only', 'workspace-write': 'Workspace', full: 'Full access' }
 }
-export const effortSelect = (o, agent, value = '', name = 'data-f="effort"') => `<select ${name} title="Think level" style="width:auto"><option value="">${esc('Think: default')}</option>${(o?.efforts?.[agent] || []).map(x => `<option value="${x}" ${x === value ? 'selected' : ''}>${esc(`Think: ${x}`)}</option>`).join('')}</select>`
+export const effortSelect = (o, agent, value = '', name = 'data-f="effort"') => `<select ${name} title="Think level" style="width:auto"><option value="">Think</option>${(o?.efforts?.[agent] || []).map(x => `<option value="${x}" ${x === value ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
 const STATUS = { queued: ['on', 'clock'], running: ['on', 'refresh'], done: ['ok', 'check'], failed: ['bad', 'alert'], stopped: ['', 'stop'], interrupted: ['bad', 'alert'] }
 const events = new Map()
 const drafts = new Map()
