@@ -18,7 +18,7 @@ One local control panel for every AI coding agent on your Mac. It runs at `http:
 ## Requirements
 
 - macOS (Linux and Windows partly supported)
-- Node 26 or newer, no npm packages needed
+- Node 26 or newer, no npm packages needed (the Windows and Linux apps bundle their own Node)
 - Any of Claude Code, Codex, Gemini CLI and others you want to manage
 
 ## Run
@@ -28,6 +28,29 @@ node server.js
 ```
 
 Then open `http://localhost:9999`.
+
+## Desktop app (macOS, Windows, Linux)
+
+The same interface in its own window. The app runs the same `server.js`, so the browser at `http://localhost:9999` keeps working while it is open. If Agent Hub is already running (for example as the service below), the app uses that server instead of starting a second one. Quitting the app stops the server it started, with its AI runs and dev servers.
+
+**macOS** is a small native app (about 2 MB) that uses the system WebKit and the Node you already have installed (24 or newer). It needs only the Xcode command line tools to build, no npm install:
+
+```sh
+npm run dist:mac     # dist/Agent Hub.app, plus a .zip and .dmg (Apple Silicon and Intel, macOS 13+)
+```
+
+**Windows and Linux** use Electron, which bundles its own Node (installers are about 120 MB):
+
+```sh
+npm install          # once
+npm run app          # run from source
+npm run dist:win     # dist/*.exe installer (x64 and arm64)
+npm run dist:linux   # dist/*.AppImage and *.deb (x64 and arm64)
+```
+
+Build each platform on its own OS for reliable results. `.github/workflows/desktop.yml` does this on GitHub: run it by hand, or push a `v*` tag to attach the installers to a release.
+
+The builds are not code signed. On macOS, right click the app and choose Open the first time. On Windows, choose More info, then Run anyway. The server log is at `~/.agent-hub/logs/app.log`.
 
 ## Run as a service
 

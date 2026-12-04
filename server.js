@@ -43,6 +43,10 @@ const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public')
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' }
 
+// Under the desktop app we run as Electron in Node mode. Keep that flag away from child processes,
+// or any Electron app they start (VS Code, other tools) would boot as plain Node.
+delete process.env.ELECTRON_RUN_AS_NODE
+
 setAllowedRoots(allowedRoots())
 
 const routes = []
@@ -279,12 +283,14 @@ await initRuns()
 listTemplates().catch(() => {})
 pruneAttachments().catch(() => {})
 await cleanupOrphans()
-for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => {
-    stopAll()
-    setTimeout(() => process.exit(0), 300)
-  })
+const shutdown = () => {
+  stopAll()
+  setTimeout(() => process.exit(0), 300)
 }
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, shutdown)
+// Desktop app: it asks us to stop over IPC (works on Windows too), and we stop if it goes away.
+process.on('message', m => m === 'shutdown' && shutdown())
+process.on('disconnect', shutdown)
 setInterval(async () => {
   if (!clientCount()) return
   broadcast({ type: 'system', system: await system().catch(() => null) })
