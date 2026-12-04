@@ -394,6 +394,7 @@ pre.code { margin: 0; padding: 12px; border-radius: 10px; background: var(--pane
 .viewport.panning { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .world.animate { transition: transform .3s ease; }
+.viewport:has(> .world.animate) { transition: background-position .3s ease, background-size .3s ease; }
 .edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .edge { fill: none; stroke: color-mix(in srgb, var(--text) 18%, transparent); stroke-width: 1.5; }
 .edge.live { stroke: var(--good); stroke-width: 2; stroke-dasharray: 6 6; animation: flow 1s linear infinite; }
@@ -799,3 +800,27 @@ body:has(.dv) .toasts { z-index: 44; }
 }
 .ppanel.full .pp-head:has(.pp-headacts:not(:empty)) [data-act="homeClose"] { display: none; }
 .ppanel.full .pp-back { display: none; }
+.pp-port { width: 74px; height: 30px; padding: 0 8px; font-size: 12.5px; flex: none; }
+.pp-port::-webkit-inner-spin-button { display: none; }
+.pp-lan { height: 30px; cursor: pointer; flex: none; user-select: none; }
+.pp-lan input { display: none; }
+.pp-lan:has(input:disabled) { cursor: default; opacity: .6; }
+.set-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; }
+.set-nav { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.set-link { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; color: var(--text-2); text-decoration: none; font-size: 13.5px; }
+.set-link svg.i { width: 16px; height: 16px; color: var(--muted); }
+.set-link:hover { background: var(--hover); color: var(--text); }
+.set-link.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.set-link.on svg.i { color: var(--accent); }
+.set-main { min-width: 0; max-width: 920px; }
+@media (max-width: 760px) {
+  .set-layout { grid-template-columns: 1fr; }
+  .set-nav { position: static; flex-direction: row; overflow-x: auto; }
+  .set-link { flex: none; }
+}
+.git-init { max-width: 420px; width: 100%; margin: 24px auto; display: flex; flex-direction: column; gap: 16px; }
+.git-init-hero { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.git-init-hero > svg.i { width: 34px; height: 34px; color: var(--muted); }
+.git-field { display: flex; align-items: center; gap: 8px; padding-left: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.git-field .input { border: 0; background: none; box-shadow: none; flex: 1; }
+.git-init .btn.primary { justify-content: center; }

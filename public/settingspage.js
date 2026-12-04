@@ -16,33 +16,71 @@ function permissionChip() {
   return `<button class="btn sm" data-act="prefAsk">${icon('bell')}Allow</button>`
 }
 
+const SECTIONS = [
+  ['notifications', 'bell', 'Notifications'],
+  ['toasts', 'msg', 'Toasts'],
+  ['runs', 'bot', 'Runs'],
+  ['cache', 'zap', 'Cache engine']
+]
+let section = SECTIONS[0][0]
+
+function notificationsHtml(p) {
+  return `<div class="card">
+    <h3>${icon('bell')}Notifications</h3>
+    ${row('volume', 'Sound', sw('sound'))}
+    ${row('sliders', 'Volume', `<input type="range" min="0" max="1" step="0.05" value="${p.volume}" id="prefvol" ${p.sound ? '' : 'disabled'}><button class="btn sm icon" data-act="prefTest" title="Test">${icon('play')}</button>`)}
+    ${row('laptop', 'System popup', `${permissionChip()}${sw('system')}`)}
+    ${row('target', 'Notify on', `<div class="chips">${chip('onDone', 'check', 'Done')}${chip('onFailed', 'alert', 'Failed')}${chip('onStopped', 'stop', 'Stopped')}</div>`)}
+    ${row('filter', 'From', `<div class="chips">${chip('fromRuns', 'bot', 'AI runs')}${chip('fromTasks', 'terminal', 'Tasks')}</div>`)}
+  </div>`
+}
+
+function toastsHtml(p) {
+  return `<div class="card">
+    <h3>${icon('msg')}Toasts</h3>
+    ${row('layers', 'Stack', sw('stack'))}
+    ${row('clock', 'Auto dismiss', sw('autoDismiss'))}
+    ${row('timer', 'After', `<select id="prefsec" ${p.autoDismiss ? '' : 'disabled'}>${[2, 3, 4, 6, 8, 12, 20].map(n => `<option value="${n}" ${n === p.dismissSeconds ? 'selected' : ''}>${n}s</option>`).join('')}</select>`)}
+    ${row('list', 'Max shown', `<select id="prefmax">${[1, 3, 5, 8].map(n => `<option value="${n}" ${n === p.maxToasts ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+    ${row('eye', 'Preview', `<button class="btn sm" data-act="prefPreview">${icon('play')}Show</button>`)}
+  </div>`
+}
+
+const runsHtml = () => `<div class="card" id="runsset"><h3>${icon('bot')}Runs</h3><div class="loading"><div class="spin"></div></div></div>`
+
+async function loadRuns() {
+  const el = $('#runsset')
+  const s = await api('/api/settings').catch(() => null)
+  if (!el?.isConnected || !s) return
+  el.innerHTML = `<h3>${icon('bot')}Runs</h3>
+    ${row('layers', 'Parallel runs', `<select id="setparallel">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}" ${n === s.maxParallel ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+    ${row('pulse', 'Live window', `<select id="setlive">${[...new Set([5, 10, 15, 30, 60, s.liveMinutes])].sort((a, b) => a - b).map(n => `<option value="${n}" ${n === s.liveMinutes ? 'selected' : ''}>${n} min</option>`).join('')}</select>`)}`
+  $('#setparallel', el).addEventListener('change', e => run(api('/api/settings', { method: 'PUT', body: { maxParallel: Number(e.target.value) } }), `Up to ${e.target.value} at once`))
+  $('#setlive', el).addEventListener('change', e => run(api('/api/settings', { method: 'PUT', body: { liveMinutes: Number(e.target.value) } }), 'Saved'))
+}
+
+function bindSection(main) {
+  if (section === 'notifications') {
+    $('#prefvol', main).addEventListener('input', e => setPref('volume', Number(e.target.value)))
+    $('#prefvol', main).addEventListener('change', () => tung(true))
+  }
+  if (section === 'toasts') {
+    $('#prefsec', main).addEventListener('change', e => setPref('dismissSeconds', Number(e.target.value)))
+    $('#prefmax', main).addEventListener('change', e => setPref('maxToasts', Number(e.target.value)))
+  }
+  if (section === 'runs') loadRuns()
+  if (section === 'cache') loadEngine()
+}
+
 function render(main) {
   const p = prefs()
+  const body = { notifications: notificationsHtml, toasts: toastsHtml, runs: runsHtml, cache: () => `<div class="card" id="engine">${loadingEngine()}</div>` }[section](p)
   main.innerHTML = top('Settings') + `
-    <div class="grid g2">
-      <div class="card">
-        <h3>${icon('bell')}Notifications</h3>
-        ${row('volume', 'Sound', `${sw('sound')}`)}
-        ${row('sliders', 'Volume', `<input type="range" min="0" max="1" step="0.05" value="${p.volume}" id="prefvol" ${p.sound ? '' : 'disabled'}><button class="btn sm icon" data-act="prefTest" title="Test">${icon('play')}</button>`)}
-        ${row('laptop', 'System popup', `${permissionChip()}${sw('system')}`)}
-        ${row('target', 'Notify on', `<div class="chips">${chip('onDone', 'check', 'Done')}${chip('onFailed', 'alert', 'Failed')}${chip('onStopped', 'stop', 'Stopped')}</div>`)}
-        ${row('filter', 'From', `<div class="chips">${chip('fromRuns', 'bot', 'AI runs')}${chip('fromTasks', 'terminal', 'Tasks')}</div>`)}
-      </div>
-      <div class="card">
-        <h3>${icon('msg')}Toasts</h3>
-        ${row('layers', 'Stack', sw('stack'))}
-        ${row('clock', 'Auto dismiss', sw('autoDismiss'))}
-        ${row('timer', 'After', `<select id="prefsec" ${p.autoDismiss ? '' : 'disabled'}>${[2, 3, 4, 6, 8, 12, 20].map(n => `<option value="${n}" ${n === p.dismissSeconds ? 'selected' : ''}>${n}s</option>`).join('')}</select>`)}
-        ${row('list', 'Max shown', `<select id="prefmax">${[1, 3, 5, 8].map(n => `<option value="${n}" ${n === p.maxToasts ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
-        ${row('eye', 'Preview', `<button class="btn sm" data-act="prefPreview">${icon('play')}Show</button>`)}
-      </div>
-      <div class="card g-wide" id="engine">${loadingEngine()}</div>
+    <div class="set-layout">
+      <nav class="set-nav">${SECTIONS.map(([id, ic, label]) => `<a class="set-link ${id === section ? 'on' : ''}" href="#/settings/${id}">${icon(ic)}<span>${label}</span></a>`).join('')}</nav>
+      <div class="set-main">${body}</div>
     </div>`
-  $('#prefvol', main).addEventListener('input', e => setPref('volume', Number(e.target.value)))
-  $('#prefvol', main).addEventListener('change', () => tung(true))
-  $('#prefsec', main).addEventListener('change', e => setPref('dismissSeconds', Number(e.target.value)))
-  $('#prefmax', main).addEventListener('change', e => setPref('maxToasts', Number(e.target.value)))
-  loadEngine()
+  bindSection(main)
 }
 
 const ENGINE_HEAD = `<h3>${icon('zap')}Local cache engine</h3>`
@@ -120,7 +158,10 @@ on('engToggle', () => {
   el?.engineSave?.({ enabled: !el.engineOn })
 })
 
-pages.settings = main => render(main)
+pages.settings = (main, arg) => {
+  section = SECTIONS.some(([id]) => id === arg) ? arg : SECTIONS[0][0]
+  render(main)
+}
 
 const rerender = () => {
   const main = $('#main')

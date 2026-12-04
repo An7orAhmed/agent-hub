@@ -4,7 +4,7 @@ import { on, state, dot, pages } from './shared.js'
 import { typeBadge } from './types.js'
 import { createCanvas } from './canvas.js'
 import { subscribe, allRuns, allProcs, setProcs, getSystem, setSystem, allExternal, setExternal, ACTIVE, cleared } from './live.js'
-import { renderPanel, panelOn } from './projectpanel.js'
+import { renderPanel, panelOn, webPref } from './projectpanel.js'
 import { openRunDrawer } from './runs.js'
 
 const LAYOUT_KEY = 'hub.layout.v2'
@@ -664,7 +664,8 @@ on('homeRun', async el => {
     device = state.ui.flutterDevice || null
     if (!device) return openPanel(p.path, 'run')
   }
-  const proc = await run(api('/api/procs', { method: 'POST', body: { project: p.path, commandId: cmd.id, device } }), `${cmd.label} started`).catch(() => null)
+  const web = cmd.web ? webPref(p, cmd) : {}
+  const proc = await run(api('/api/procs', { method: 'POST', body: { project: p.path, commandId: cmd.id, device, port: web.port ?? null, lan: Boolean(web.lan) } }), `${cmd.label} started`).catch(() => null)
   if (proc) state.ui.panelProc = proc.id
 })
 on('homeStop', el => run(api(`/api/procs/${el.dataset.proc}/stop`, { method: 'POST' }), 'Stopping'))

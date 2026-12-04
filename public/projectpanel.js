@@ -63,6 +63,29 @@ function subHtml(p) {
   </div>`
 }
 
+const webKey = (p, c) => `hub.web.${p.path}|${c.id}`
+
+export function webPref(p, c) {
+  try {
+    return { port: c.web.port, lan: false, ...JSON.parse(localStorage.getItem(webKey(p, c)) || '{}') }
+  } catch {
+    return { port: c.web.port, lan: false }
+  }
+}
+
+function saveWebPref(p, c, patch) {
+  try {
+    localStorage.setItem(webKey(p, c), JSON.stringify({ ...webPref(p, c), ...patch }))
+  } catch {}
+}
+
+function webFields(p, c, running) {
+  const w = webPref(p, c)
+  const dis = running ? 'disabled' : ''
+  return `<input class="input mono pp-port" type="number" min="1" max="65535" value="${w.port}" data-web="${esc(c.id)}" title="Port" ${dis}>
+    <label class="chip pp-lan ${w.lan ? 'on' : ''}" title="Expose in LAN"><input type="checkbox" data-weblan="${esc(c.id)}" ${w.lan ? 'checked' : ''} ${dis}>${icon('globe')}LAN</label>`
+}
+
 function cmdRow(p, c) {
   const last = latestFor(p, c.id)
   const running = last?.status === 'running'
@@ -72,9 +95,10 @@ function cmdRow(p, c) {
       <div class="row" style="gap:6px"><b>${esc(c.label)}</b>${c.needed ? '<span class="chip bad">needed</span>' : ''}${c.custom ? `<button class="btn sm icon" data-act="ppCmdDel" data-label="${esc(c.label)}" title="Remove">${icon('x')}</button>` : ''}
         ${last ? `<span class="chip ${running ? 'ok' : last.status === 'failed' ? 'bad' : ''}" data-act="ppShowLog" data-proc="${last.id}" style="cursor:pointer">${running ? '<span class="live-dot"></span>' : ''}${esc(last.status)}</span>` : ''}</div>
       <span class="small muted mono ellipsis" title="${esc(c.cmd)}">${esc(c.cmd)}</span>
-      ${running && last.urls.length ? `<div class="chips" style="margin-top:4px">${last.urls.map(u => `<a class="chip on" href="${esc(u)}" target="_blank" rel="noopener">${icon('globe')}${esc(u.replace(/^https?:\/\//, ''))}</a>`).join('')}</div>` : ''}
+      ${running && (last.urls.length || last.lanUrl) ? `<div class="chips" style="margin-top:4px">${last.lanUrl ? `<a class="chip ok" href="${esc(last.lanUrl)}" target="_blank" rel="noopener" title="LAN">${icon('live')}${esc(last.lanUrl.replace(/^https?:\/\//, ''))}</a>` : ''}${last.urls.map(u => `<a class="chip on" href="${esc(u)}" target="_blank" rel="noopener">${icon('globe')}${esc(u.replace(/^https?:\/\//, ''))}</a>`).join('')}</div>` : ''}
     </div>
     ${devices}
+    ${c.web ? webFields(p, c, running) : ''}
     ${running && c.interactive ? `<button class="btn sm" data-act="ppInput" data-proc="${last.id}" data-text="r" title="Hot reload">r</button><button class="btn sm" data-act="ppInput" data-proc="${last.id}" data-text="R" title="Hot restart">R</button>` : ''}
     ${running ? `<button class="btn sm danger" data-act="ppStop" data-proc="${last.id}">${icon('stop')}</button>` : `<button class="btn sm primary" data-act="ppStart" data-cmd="${esc(c.id)}">${icon('play')}</button>`}
   </div>`
@@ -511,6 +535,20 @@ async function loadDevices(p) {
 }
 
 function bindRun(p, body) {
+  const cmdOf = id => p.commands.find(c => c.id === id)
+  $$('[data-web]', body).forEach(input => input.addEventListener('change', () => {
+    const port = Number(input.value)
+    const c = cmdOf(input.dataset.web)
+    if (!c) return
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) saveWebPref(p, c, { port })
+    else input.value = webPref(p, c).port
+  }))
+  $$('[data-weblan]', body).forEach(box => box.addEventListener('change', () => {
+    const c = cmdOf(box.dataset.weblan)
+    if (!c) return
+    saveWebPref(p, c, { lan: box.checked })
+    box.closest('.pp-lan').classList.toggle('on', box.checked)
+  }))
   $$('.pp-device', body).forEach(s => s.addEventListener('change', () => {
     state.ui.flutterDevice = s.value
   }))
@@ -547,12 +585,57 @@ function diffHtml(text) {
   }).join('')}</pre>`
 }
 
+function gitInitHtml(g) {
+  return `<div class="git-init">
+    <div class="git-init-hero">${icon('branch')}<b>No git repository</b>${g.parent ? `<span class="chip warn" title="This folder is inside another repository">${icon('alert')}Inside ${esc(g.parent)}</span>` : ''}</div>
+    <form id="ppgitinit" class="col" style="gap:10px">
+      <label class="git-field">${icon('branch', 'muted')}<input class="input mono" name="branch" value="main" placeholder="Branch" autocomplete="off"></label>
+      <label class="git-field">${icon('globe', 'muted')}<input class="input mono" name="url" placeholder="Remote URL (optional)" autocomplete="off"></label>
+      <label class="row small" style="gap:8px"><input type="checkbox" name="commit" ${g.files ? 'checked' : ''}>${icon('check')}First commit with all files</label>
+      <button class="btn primary">${icon('plus')}Initialize</button>
+    </form>
+  </div>`
+}
+
+function remotesModal(p, g) {
+  const m = modal('Remotes', `
+    <div class="list" id="remlist">${g.remotes.map(r => `<div class="item" style="cursor:default">${icon('globe')}<div class="col" style="flex:1;min-width:0"><b>${esc(r)}</b><span class="small muted mono ellipsis">${esc(g.remoteUrls?.[r] || '')}</span></div><button class="btn sm icon" data-act="ppRemoteEdit" data-name="${esc(r)}" data-url="${esc(g.remoteUrls?.[r] || '')}" title="Change URL">${icon('code')}</button><button class="btn sm icon danger" data-act="ppRemoteDel" data-name="${esc(r)}" title="Remove">${icon('trash')}</button></div>`).join('') || '<div class="small muted">No remotes yet</div>'}</div>
+    <form id="remadd" class="row" style="gap:6px;margin-top:12px">
+      <input class="input" name="name" value="${g.remotes.includes('origin') ? '' : 'origin'}" placeholder="Name" style="width:100px" autocomplete="off">
+      <input class="input mono" name="url" placeholder="https://github.com/you/repo.git" style="flex:1" autocomplete="off">
+    </form>`, `<button class="btn primary" id="remok">${icon('plus')}Add</button>`)
+  const form = $('#remadd', m)
+  const add = async () => {
+    const out = await run(api('/api/git/remote-add', { method: 'POST', body: { project: p.path, name: form.name.value, url: form.url.value } }), 'Remote added').catch(() => null)
+    if (!out) return
+    closeLayer()
+    renderBody(p)
+  }
+  form.addEventListener('submit', e => {
+    e.preventDefault()
+    add()
+  })
+  $('#remok', m).addEventListener('click', add)
+  setTimeout(() => form.url.focus(), 30)
+}
+
 async function gitTab(p, body) {
   if (!body.querySelector('.gitwrap')) body.innerHTML = busyBox('Loading')
   const g = await api(`/api/git?project=${encodeURIComponent(p.path)}`).catch(e => ({ error: e.message }))
   if (current !== p.path || state.ui.panelTab !== 'git') return
   if (g.error) return (body.innerHTML = empty('alert', g.error))
-  if (!g.repo) return (body.innerHTML = `${empty('branch', 'Not a git repository')}<div class="row" style="justify-content:center"><button class="btn sm primary" data-act="ppGit" data-op="init">${icon('branch')}git init</button></div>`)
+  if (!g.repo) {
+    body.innerHTML = gitInitHtml(g)
+    $('#ppgitinit', body).addEventListener('submit', async e => {
+      e.preventDefault()
+      const f = e.target
+      const btn = $('button', f)
+      const out = await gitBusy(btn, 'Initializing', () => run(api('/api/git/init', { method: 'POST', body: { project: p.path, branch: f.branch.value.trim(), url: f.url.value.trim(), commit: f.commit.checked } }), 'Repository created'))
+      if (out) refresh()
+    })
+    return
+  }
+  lastGit = g
   const local = g.branches.filter(b => !b.remote)
   const remote = g.branches.filter(b => b.remote && !local.some(l => b.name.endsWith(`/${l.name}`)))
   const msg = state.ui.gitMsg?.[p.path] || ''
@@ -572,7 +655,8 @@ async function gitTab(p, body) {
       ${g.branch && local.length > 1 ? `<button class="btn sm icon" data-act="ppGitDelBranch" title="Delete a branch">${icon('trash')}</button>` : ''}
     </div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
-      ${g.upstream ? `<span class="chip" title="Upstream">${icon('link')}${esc(g.upstream)}</span>` : g.remotes.length ? '<span class="chip">no upstream</span>' : '<span class="chip">no remote</span>'}
+      ${g.upstream ? `<span class="chip" title="Upstream">${icon('link')}${esc(g.upstream)}</span>` : g.remotes.length ? '<span class="chip">no upstream</span>' : ''}
+      <button class="btn sm ${g.remotes.length ? 'icon' : 'primary'}" data-act="ppGitRemotes" title="Remotes">${icon('globe')}${g.remotes.length ? '' : 'Add remote'}</button>
       ${g.ahead ? `<span class="chip on" title="Commits to push">↑${g.ahead}</span>` : ''}${g.behind ? `<span class="chip on" title="Commits to pull">↓${g.behind}</span>` : ''}
       <span class="sp" style="flex:1"></span>
       ${g.remotes.length ? `<button class="btn sm" data-act="ppGit" data-op="fetch" title="Fetch">${icon('refresh')}<span class="hide-sm">Fetch</span></button>
@@ -856,6 +940,30 @@ async function gitBusy(el, label, fn) {
   return out
 }
 
+let lastGit = null
+
+on('ppGitRemotes', () => {
+  const p = project()
+  if (p && lastGit) remotesModal(p, lastGit)
+})
+on('ppRemoteDel', async el => {
+  const p = project()
+  if (!p || !await confirmBox('Remove remote', `Remove ${el.dataset.name}? Your commits stay, only the link is removed.`, 'Remove')) return
+  const out = await run(api('/api/git/remote-remove', { method: 'POST', body: { project: p.path, name: el.dataset.name } }), 'Remote removed').catch(() => null)
+  if (out) renderBody(p)
+})
+on('ppRemoteEdit', el => {
+  const p = project()
+  if (!p) return
+  const m = modal(`Change ${el.dataset.name} URL`, `<input class="input mono" id="remurl" value="${esc(el.dataset.url)}" autocomplete="off">`, `<button class="btn primary" id="remsave">${icon('save')}Save</button>`)
+  $('#remsave', m).addEventListener('click', async () => {
+    const out = await run(api('/api/git/remote-url', { method: 'POST', body: { project: p.path, name: el.dataset.name, url: $('#remurl', m).value } }), 'URL updated').catch(() => null)
+    if (!out) return
+    closeLayer()
+    renderBody(p)
+  })
+})
+
 const GIT_DONE = { init: 'Repository created', stage: 'Staged', 'stage-all': 'All staged', unstage: 'Unstaged', 'unstage-all': 'All unstaged', discard: 'Changes discarded', fetch: 'Fetched', pull: 'Pulled', 'pull-rebase': 'Rebased', push: 'Pushed', stash: 'Stashed', unstash: 'Stash applied' }
 
 on('ppGit', async el => {
@@ -999,7 +1107,8 @@ on('ppStart', async el => {
   const p = project()
   const cmd = p?.commands.find(c => c.id === el.dataset.cmd)
   if (!cmd) return
-  const out = await run(api('/api/procs', { method: 'POST', body: { project: p.path, commandId: cmd.id, device: cmd.device ? state.ui.flutterDevice : null } }), `${cmd.label} started`).catch(() => null)
+  const web = cmd.web ? webPref(p, cmd) : {}
+  const out = await run(api('/api/procs', { method: 'POST', body: { project: p.path, commandId: cmd.id, device: cmd.device ? state.ui.flutterDevice : null, port: web.port ?? null, lan: Boolean(web.lan) } }), `${cmd.label} started`).catch(() => null)
   if (!out) return
   state.ui.panelProc = out.id
   if (!cmd.long) {

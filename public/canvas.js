@@ -134,6 +134,23 @@ export function createCanvas(viewport, world, { onMove, onDrag, onDragEnd, onTap
     setTimeout(() => world.classList.remove('animate'), 250)
   }
 
+  let lastWidth = viewport.clientWidth
+  let settle = 0
+  new ResizeObserver(() => {
+    const width = viewport.clientWidth
+    const shift = (width - lastWidth) / 2
+    lastWidth = width
+    if (!width || !shift) return
+    const smooth = Math.abs(shift) > 60
+    if (smooth) {
+      world.classList.add('animate')
+      clearTimeout(settle)
+      settle = setTimeout(() => world.classList.remove('animate'), 350)
+    }
+    view.x += shift
+    apply()
+  }).observe(viewport)
+
   apply()
   return { view, fit, focus, zoomBy, apply, isDragging: () => Boolean(drag?.moved) }
 }
