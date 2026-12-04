@@ -1,6 +1,6 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, debounce, bytes, ago, usd, run, toast, confirmBox, modal, closeLayer, loading, empty } from './core.js'
-import { on, state, dot, agentName, fullBtn, wrapBtn, bindWrap } from './shared.js'
+import { on, state, dot, agentName, fullBtn, wrapBtn, bindWrap, syncFullBtns } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
 import { openNewRun, openRunDrawer, PERM_LABELS } from './runs.js'
 import { typeBadge } from './types.js'
@@ -41,6 +41,7 @@ function header(p) {
   return `<div class="pp-head">
     ${typeBadge(p.types[0], 'lg')}
     <div class="col" style="flex:1;min-width:0"><b class="ellipsis" style="font-size:15px">${esc(p.name)}</b><span class="row pp-path"><span class="small muted ellipsis mono">${esc(p.path)}</span><button class="pp-copy" data-act="ppCopyPath" title="Copy path">${icon('copy')}</button></span></div>
+    <span class="pp-headacts" id="ppheadacts"></span>
     <button class="btn icon" data-act="homeClose" title="Close">${icon('x')}</button>
   </div>
   ${subHtml(p)}
@@ -162,25 +163,91 @@ async function showDir(p, rel, list) {
     </div>`).join('') || empty('folder', 'Empty folder')}</div>`
 }
 
+const treeOpen = new Map()
+const treeCache = new Map()
+const treeSeed = new Map()
+const isFull = () => $('#ppanel')?.classList.contains('full')
+
+function fileMain(body) {
+  if (!$('.pp-filewrap', body)) body.innerHTML = '<div class="pp-filewrap"><aside class="pp-tree" id="pptree"></aside><div class="pp-filemain"></div></div>'
+  return $('.pp-filemain', body)
+}
+
+function placeActs() {
+  const panel = $('#ppanel')
+  const slot = $('#ppheadacts', panel)
+  const acts = $('.pp-fileacts', panel)
+  const bar = $('.pp-filebar', panel)
+  if (!slot) return
+  if (!acts || !bar) return (slot.innerHTML = '')
+  const target = isFull() ? slot : bar
+  if (acts.parentElement !== target) target.append(acts)
+}
+
+async function listDir(p, dir) {
+  const key = `${p.path}\n${dir}`
+  if (!treeCache.has(key)) {
+    const out = await api(`/api/fs/list?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(dir)}`).catch(() => ({ entries: [] }))
+    treeCache.set(key, out.entries || [])
+  }
+  return treeCache.get(key)
+}
+
+async function treeHtml(p, dir, depth, open, active) {
+  const rows = await Promise.all((await listDir(p, dir)).map(async e => {
+    const rel = dir ? `${dir}/${e.name}` : e.name
+    if (e.secret) return `<div class="pp-trow muted" style="--d:${depth}" title="Protected">${icon('alert')}<span class="ellipsis">${esc(e.name)}</span></div>`
+    if (!e.dir) return `<div class="pp-trow ${rel === active ? 'on' : ''}" style="--d:${depth}" data-act="ppFile" data-path="${esc(rel)}" title="${esc(rel)}">${icon('file')}<span class="ellipsis">${esc(e.name)}</span></div>`
+    const expanded = open.has(rel)
+    const kids = expanded ? await treeHtml(p, rel, depth + 1, open, active) : ''
+    return `<div class="pp-trow dir ${expanded ? 'open' : ''} ${e.heavy ? 'heavy' : ''}" style="--d:${depth}" data-act="ppTreeDir" data-path="${esc(rel)}">${icon('right')}${icon('folder')}<span class="ellipsis">${esc(e.name)}</span></div>${kids}`
+  }))
+  return rows.join('')
+}
+
+async function renderTree(p) {
+  const el = $('#pptree')
+  const active = state.ui.fileOpen?.[p.path]
+  if (!el || !isFull() || !active) return
+  if (!treeOpen.has(p.path)) treeOpen.set(p.path, new Set())
+  const open = treeOpen.get(p.path)
+  if (treeSeed.get(p.path) !== active) {
+    active.split('/').slice(0, -1).forEach((_, i, parts) => open.add(parts.slice(0, i + 1).join('/')))
+    treeSeed.set(p.path, active)
+  }
+  const html = `<div class="pp-tree-head">${icon('folder')}<b class="ellipsis">${esc(p.name)}</b><button class="btn sm icon" data-act="ppTreeRefresh" title="Refresh">${icon('refresh')}</button></div>${await treeHtml(p, '', 0, open, active)}`
+  if (el.isConnected) el.innerHTML = html
+}
+
 async function fileView(p, rel, body, crumbHtml) {
-  body.innerHTML = crumbHtml + loading()
+  const main = fileMain(body)
+  main.innerHTML = crumbHtml + loading()
+  renderTree(p)
   const f = await api(`/api/fs/read?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}`).catch(e => ({ error: e.message }))
-  if (current !== p.path || state.ui.panelTab !== 'files') return
-  const bar = `<div class="row pp-filebar"><button class="btn sm" data-act="ppFileClose">${icon('left')}Back</button>${crumbHtml}${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${f.content != null ? `${wrapBtn()}<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}<span class="hide-sm">Ask AI</span></button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}${fullBtn()}</div>`
-  if (f.error) return (body.innerHTML = bar + empty('alert', f.error))
-  if (f.image) return (body.innerHTML = bar + `<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
-  if (f.binary || f.tooLarge) return (body.innerHTML = bar + empty('file', f.binary ? 'Binary file' : 'File too large'))
-  body.innerHTML = bar + '<div class="pp-editor"></div>'
-  const save = $('#ppsave', body)
-  const ask = $('[data-act="ppAskFile"]', body)
-  fileEditor = createEditor($('.pp-editor', body), {
+  if (current !== p.path || state.ui.panelTab !== 'files' || state.ui.fileOpen?.[p.path] !== rel || !main.isConnected) return
+  const acts = `<span class="pp-fileacts">${f.content != null ? `${wrapBtn()}<button class="btn sm" data-act="ppAskFile" data-path="${esc(rel)}">${icon('sparkles')}<span class="hide-sm">Ask AI</span></button><button class="btn sm primary" id="ppsave" disabled>${icon('save')}Save</button>` : ''}${fullBtn()}</span>`
+  const bar = `<div class="row pp-filebar"><button class="btn sm pp-back" data-act="ppFileClose">${icon('left')}Back</button>${crumbHtml}${f.size != null ? `<span class="chip">${bytes(f.size)}</span><span class="chip">${ago(f.mtime)}</span>` : ''}<span class="sp" style="flex:1"></span>${acts}</div>`
+  const show = html => {
+    main.innerHTML = bar + html
+    syncFullBtns($('#ppanel'))
+    placeActs()
+  }
+  if (f.error) return show(empty('alert', f.error))
+  if (f.image) return show(`<div class="pp-image"><img src="/api/fs/raw?project=${encodeURIComponent(p.path)}&path=${encodeURIComponent(rel)}" alt="${esc(rel)}"></div>`)
+  if (f.binary || f.tooLarge) return show(empty('file', f.binary ? 'Binary file' : 'File too large'))
+  main.innerHTML = bar + '<div class="pp-editor"></div>'
+  const save = $('#ppsave', main)
+  const ask = $('[data-act="ppAskFile"]', main)
+  fileEditor = createEditor($('.pp-editor', main), {
     value: f.content,
     path: rel,
     onSelect: sel => {
       ask.innerHTML = `${icon('sparkles')}<span class="hide-sm">Ask AI${sel ? ` · L${sel.from}${sel.to > sel.from ? `-${sel.to}` : ''}` : ''}</span>`
     }
   })
-  bindWrap($('[data-wrap]', body), fileEditor, rel)
+  bindWrap($('[data-wrap]', main), fileEditor, rel)
+  syncFullBtns($('#ppanel'))
+  placeActs()
   const ta = fileEditor.input
   let original = f.content
   ta.addEventListener('input', () => {
@@ -199,6 +266,19 @@ async function fileView(p, rel, body, crumbHtml) {
     save.disabled = ta.value === original
   }
 }
+
+function onFullChange() {
+  placeActs()
+  const p = project()
+  if (p && state.ui.panelTab === 'files') renderTree(p)
+}
+
+const fileDirty = () => {
+  const save = $('#ppsave')
+  return save?.isConnected && !save.disabled
+}
+
+const leaveFile = async () => !fileDirty() || confirmBox('Discard changes', 'You have unsaved changes.', 'Discard')
 
 async function logsTab(p, body) {
   const procs = procsOf(p)
@@ -400,6 +480,8 @@ on('ppStudyFile', el => {
 function renderBody(p) {
   const body = $('#ppbody')
   if (!body) return
+  const slot = $('#ppheadacts')
+  if (slot) slot.innerHTML = ''
   const tab = state.ui.panelTab
   if (tab === 'run') {
     body.innerHTML = runTab(p)
@@ -654,6 +736,10 @@ function laptopPanel(panel) {
 export function renderPanel(panel, p, { reload, soft = false } = {}) {
   reloadFn = reload
   panel.dataset.project = p?.path || ''
+  if (!panel.fullBound) {
+    panel.addEventListener('fullchange', onFullChange)
+    panel.fullBound = true
+  }
   if (!p) {
     current = null
     return laptopPanel(panel)
@@ -930,9 +1016,9 @@ on('ppProcDel', async el => {
   const p = project()
   if (p) renderBody(p)
 })
-on('ppDir', el => {
+on('ppDir', async el => {
   const p = project()
-  if (!p) return
+  if (!p || !await leaveFile()) return
   state.ui.filesPath = { ...state.ui.filesPath, [p.path]: el.dataset.path }
   state.ui.filesQ = { ...state.ui.filesQ, [p.path]: '' }
   const fq = document.getElementById('ppfq')
@@ -940,19 +1026,33 @@ on('ppDir', el => {
   state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
   renderBody(p)
 })
-on('ppFile', el => {
+on('ppFile', async el => {
   const p = project()
-  if (!p) return
+  if (!p || state.ui.fileOpen?.[p.path] === el.dataset.path || !await leaveFile()) return
   state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: el.dataset.path }
   renderBody(p)
 })
 on('ppFileClose', async () => {
   const p = project()
-  const dirty = $('#ppsave') && !$('#ppsave').disabled
-  if (dirty && !await confirmBox('Discard changes', 'You have unsaved changes.', 'Discard')) return
+  if (!p || !await leaveFile()) return
   state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: null }
-  $('#ppanel')?.classList.remove('full')
   renderBody(p)
+})
+on('ppTreeDir', el => {
+  const p = project()
+  if (!p) return
+  const open = treeOpen.get(p.path) || new Set()
+  const rel = el.dataset.path
+  if (open.has(rel)) [...open].filter(d => d === rel || d.startsWith(`${rel}/`)).forEach(d => open.delete(d))
+  else open.add(rel)
+  treeOpen.set(p.path, open)
+  renderTree(p)
+})
+on('ppTreeRefresh', () => {
+  const p = project()
+  if (!p) return
+  for (const key of treeCache.keys()) if (key.startsWith(`${p.path}\n`)) treeCache.delete(key)
+  renderTree(p)
 })
 on('ppAskFile', el => {
   const p = project()

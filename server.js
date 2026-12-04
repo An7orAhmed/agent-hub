@@ -14,6 +14,7 @@ import { saversStatus, setCavemanMode } from './lib/savers.js'
 import { insights, budgets, live } from './lib/insights.js'
 import { logs, projects, toggleFollowup, toggleTask, toggleDocFollowup } from './lib/tracker.js'
 import { getSettings, setSettings } from './lib/settings.js'
+import { engineStatus } from './lib/cacheengine.js'
 import { getPrices, setPrices } from './lib/pricing.js'
 import { PACKAGES, detect, agentStatus, install, uninstall, resetConfig, clearConfig, removeLeftovers, getJob, listJobs } from './lib/manager.js'
 import { listTrash, restoreTrash, purgeTrash } from './lib/trash.js'
@@ -106,6 +107,7 @@ route('POST', '/api/projects/followup', ({ body }) => toggleDocFollowup(body.pro
 route('POST', '/api/projects/task', ({ body }) => toggleTask(body.project, body.line, body.done))
 route('GET', '/api/settings', () => getSettings())
 route('PUT', '/api/settings', ({ body }) => setSettings(body))
+route('GET', '/api/cache-engine', () => engineStatus())
 route('GET', '/api/prices', () => getPrices())
 route('PUT', '/api/prices', ({ body }) => setPrices(body.custom))
 

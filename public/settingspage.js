@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { $, toast } from './core.js'
+import { $, toast, api, esc, fmt, usd, run } from './core.js'
 import { pages, top, on } from './shared.js'
 import { prefs, setPref } from './prefs.js'
 import { tung, askPermission } from './notify.js'
@@ -36,17 +36,89 @@ function render(main) {
         ${row('list', 'Max shown', `<select id="prefmax">${[1, 3, 5, 8].map(n => `<option value="${n}" ${n === p.maxToasts ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
         ${row('eye', 'Preview', `<button class="btn sm" data-act="prefPreview">${icon('play')}Show</button>`)}
       </div>
-      <div class="card">
-        <h3>${icon('flame')}Prompt cache</h3>
-        ${row('timer', 'Expires after', `<select id="prefcache">${[5, 60].map(n => `<option value="${n}" ${n === p.cacheMinutes ? 'selected' : ''}>${n} min</option>`).join('')}</select>`)}
-      </div>
+      <div class="card g-wide" id="engine">${loadingEngine()}</div>
     </div>`
   $('#prefvol', main).addEventListener('input', e => setPref('volume', Number(e.target.value)))
   $('#prefvol', main).addEventListener('change', () => tung(true))
   $('#prefsec', main).addEventListener('change', e => setPref('dismissSeconds', Number(e.target.value)))
-  $('#prefcache', main).addEventListener('change', e => setPref('cacheMinutes', Number(e.target.value)))
   $('#prefmax', main).addEventListener('change', e => setPref('maxToasts', Number(e.target.value)))
+  loadEngine()
 }
+
+const ENGINE_HEAD = `<h3>${icon('zap')}Local cache engine</h3>`
+const CAPS = [null, 1, 5, 10, 25]
+const loadingEngine = () => `${ENGINE_HEAD}<div class="loading"><div class="spin"></div></div>`
+const price = n => `$${n.toFixed(2)}`
+const hours = h => h < 1 ? `${Math.round(h * 60)}m` : `${h.toFixed(h < 10 ? 1 : 0)}h`
+const select = (id, list, value, label) => `<select id="${id}">${list.map(v => `<option value="${v ?? ''}" ${v === value ? 'selected' : ''}>${label(v)}</option>`).join('')}</select>`
+
+function sessionRow(s) {
+  const left = s.until ? (s.until - Date.now()) / 3600000 : 0
+  return `<div class="eng-row">
+    <span class="chip ${s.warm ? (s.until ? 'on' : '') : 'warn'}" title="${s.warm ? 'Warm' : 'Expired'}">${icon(s.until && s.warm ? 'zap' : s.warm ? 'flame' : 'alert')}</span>
+    <span class="col eng-name"><span class="ellipsis">${esc(s.title)}</span><span class="small muted">${fmt(s.tokens)} tokens · ${esc(s.model.replace(/^claude-/, ''))}</span></span>
+    <span class="eng-num" title="Per ping">${usd(s.ping)}</span>
+    <span class="eng-num" title="Per hour">${usd(s.hour)}</span>
+    <span class="eng-num ${s.until && s.rest > s.cold ? 'warn-t' : ''}" title="Rest of window${s.until ? ` · ${hours(left)} left` : ''}${s.spent ? ` · spent ${usd(s.spent)}` : ''}">${s.until ? usd(s.rest) : '–'}</span>
+    <span class="eng-num" title="Keep alive costs more than a restore after this">${hours(s.breakEvenHours)}</span>
+    <span class="eng-num warn-t" title="Cold restore">${usd(s.cold)}</span>
+  </div>`
+}
+
+async function loadEngine() {
+  const el = $('#engine')
+  const e = await api('/api/cache-engine').catch(err => ({ error: err.message }))
+  if (!el?.isConnected) return
+  if (e.error) return (el.innerHTML = `${ENGINE_HEAD}<div class="small muted">${esc(e.error)}</div>`)
+  const c = e.config
+  const st = e.stats
+  const kept = e.sessions.filter(s => s.until && s.warm)
+  el.innerHTML = `${ENGINE_HEAD}
+    <div class="grid g2 eng-grid">
+      <div>
+        ${row('power', 'Keep cache warm', `<button type="button" class="switch ${c.enabled ? 'on' : ''}" data-act="engToggle"></button>`)}
+        ${row('timer', 'Claude cache TTL', select('engttl', e.options.ttls, c.ttl, v => v >= 60 ? '1 hour' : `${v} min`))}
+        ${row('clock', 'Keep warm for', select('enghours', e.options.hours, c.hours, v => `${v}h`))}
+        ${row('coins', 'Daily cap', select('engcap', CAPS, c.cap, v => v ? `$${v}` : 'None'))}
+        ${row('target', 'Stop at break even', `<button type="button" class="switch ${c.breakEven ? 'on' : ''}" data-act="engBreakEven"></button>`)}
+        ${row('refresh', 'Ping every', `<span class="chip">${e.pingEveryMin} min</span>`)}
+      </div>
+      <div>
+        <div class="st-tiles eng-tiles">
+          <div class="st-tile">${icon('dollar')}<b>${usd(st.spent)}</b><span>Spent today</span></div>
+          <div class="st-tile">${icon('pulse')}<b>${st.pings}</b><span>Pings</span></div>
+          <div class="st-tile">${icon('check')}<b>${st.pings ? Math.round((st.hits / st.pings) * 100) : 0}%</b><span>Hits</span></div>
+        </div>
+        <div class="chips eng-rates" title="${esc(e.rates.model)} per 1M tokens">
+          <span class="chip">${icon('in')}Read ${price(e.rates.read)}</span>
+          <span class="chip">${icon('out')}Write 5m ${price(e.rates.write5m)}</span>
+          <span class="chip">${icon('out')}Write 1h ${price(e.rates.write1h)}</span>
+          <span class="chip">${icon('zap')}${kept.length} kept warm</span>
+        </div>
+      </div>
+    </div>
+    ${e.sessions.length ? `<div class="eng-list">
+      <div class="eng-row eng-head small muted"><span></span><span class="eng-name">Chat</span><span class="eng-num">Ping</span><span class="eng-num">Hour</span><span class="eng-num">Window</span><span class="eng-num">Even</span><span class="eng-num">Cold</span></div>
+      ${e.sessions.slice(0, 12).map(sessionRow).join('')}
+    </div>` : `<div class="small muted eng-empty">${icon('msg')}No Claude chats yet</div>`}`
+  const save = patch => run(api('/api/settings', { method: 'PUT', body: { cacheEngine: { ...c, ...patch } } }), 'Saved').then(loadEngine).catch(() => {})
+  $('#engttl', el).addEventListener('change', ev => save({ ttl: Number(ev.target.value) }))
+  $('#enghours', el).addEventListener('change', ev => save({ hours: Number(ev.target.value) }))
+  $('#engcap', el).addEventListener('change', ev => save({ cap: Number(ev.target.value) || null }))
+  el.engineSave = save
+  el.engineOn = c.enabled
+  el.engineBreakEven = c.breakEven
+}
+
+on('engBreakEven', () => {
+  const el = $('#engine')
+  el?.engineSave?.({ breakEven: !el.engineBreakEven })
+})
+
+on('engToggle', () => {
+  const el = $('#engine')
+  el?.engineSave?.({ enabled: !el.engineOn })
+})
 
 pages.settings = main => render(main)
 

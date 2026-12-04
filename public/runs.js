@@ -5,7 +5,6 @@ import { subscribe, getRunMeta, ACTIVE, markRead } from './live.js'
 import { md } from './md.js'
 import { askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach, filesHtml } from './attach.js'
-import { prefs } from './prefs.js'
 
 export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
@@ -71,7 +70,8 @@ const clock = ms => {
   const s = Math.max(0, Math.ceil(ms / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
-const cacheLeft = c => c?.at ? c.at + prefs().cacheMinutes * 60000 - Date.now() : -1
+const cacheLeft = c => c?.at ? c.at + (c.ttl || 5) * 60000 - Date.now() : -1
+const keptTill = c => c.until > Date.now() ? new Date(c.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
 const cacheOf = r => !ACTIVE.has(r.status) && r.sessionId && r.cache?.tokens ? r.cache : null
 const burnText = c => `${fmt(c.tokens)} tokens${c.cold != null ? ` ≈ ${usd(c.cold)}` : ''}`
 
@@ -79,6 +79,8 @@ function cacheChip(r) {
   const c = cacheOf(r)
   if (!c) return ''
   const left = cacheLeft(c)
+  const kept = left > 0 && keptTill(c)
+  if (kept) return `<span class="chip on" data-cache="${r.id}" title="Local cache engine keeps it warm till ${kept}${c.warm != null ? ` · reply ${usd(c.warm)}` : ''}">${icon('zap')}${kept}</span>`
   if (left > 0) return `<span class="chip ${left < 60000 ? 'warn' : 'on'}" data-cache="${r.id}" title="Prompt cache warm, replies are cheap${c.warm != null ? ` (${usd(c.warm)})` : ''}">${icon('flame')}${clock(left)}</span>`
   return `<span class="chip warn" data-cache="${r.id}" title="Cache expired. Next reply re-reads ${burnText(c)}">${icon('alert')}${fmt(c.tokens)}${c.cold != null ? ` · ${usd(c.cold)}` : ''}</span>`
 }
@@ -86,7 +88,7 @@ function cacheChip(r) {
 function cacheWarn(c) {
   if (!c) return ''
   const left = cacheLeft(c)
-  if (left > 60000) return ''
+  if (left > 60000 || (left > 0 && keptTill(c))) return ''
   if (left > 0) return `${icon('timer')}<span>Cache expires in <b>${clock(left)}</b>, reply now to keep it warm</span>`
   return `${icon('alert')}<span>Cache expired · next reply burns <b>${burnText(c)}</b>${c.warm != null ? ` <span class="muted">(warm ${usd(c.warm)})</span>` : ''}</span>`
 }

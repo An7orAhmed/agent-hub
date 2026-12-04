@@ -75,13 +75,20 @@ export function bindSearch(render) {
 
 export const fullBtn = () => `<button class="btn sm icon" data-act="fullscreen" title="Fill screen (Esc to exit)">${icon('expand')}</button>`
 
+export function syncFullBtns(el) {
+  const full = el.classList.contains('full')
+  el.querySelectorAll('[data-act="fullscreen"]').forEach(b => {
+    b.innerHTML = icon(full ? 'shrink' : 'expand')
+    b.title = full ? 'Minimize (Esc)' : 'Fill screen (Esc to exit)'
+    b.classList.toggle('on', full)
+  })
+}
+
 export function setFull(el, full) {
   if (!el) return
   el.classList.toggle('full', full)
-  el.querySelectorAll('[data-act="fullscreen"]').forEach(b => {
-    b.innerHTML = icon(full ? 'shrink' : 'expand')
-    b.classList.toggle('on', full)
-  })
+  syncFullBtns(el)
+  el.dispatchEvent(new CustomEvent('fullchange'))
 }
 
 on('fullscreen', el => {

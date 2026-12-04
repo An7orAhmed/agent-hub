@@ -86,3 +86,8 @@ Home is a pan and zoom mindmap: the laptop in the center, projects around it, ru
 - Merge from the Git tab with a Preview (diff from merge base), conflict banner with Abort and Continue
 - Visual resolver: ours and theirs side by side per conflict, pick ours, theirs, both, base, or edit the result, then save and stage
 - `lib/git.js`: `history`, `compare`, `compareFile`, `mergeBase`, `opState`, `conflict`, `resolveFile`, `mergeAction`
+
+## Phase 8: full screen editor and local cache engine
+- Full screen file editor: project file tree on the left, Wrap, Ask AI, Save and Minimize sit in the panel header before Close, no Back button (crumbs navigate)
+- `lib/cacheengine.js`: local cache engine. Keeps idle Claude chats warm past the API's 1h TTL limit by sending a forked, non persisted `claude -p --resume` ping just before the cache expires (every 4 min on 5 min TTL, 55 min on 1h TTL). Settings: on/off, TTL, keep warm 1/4/12/24h, daily cap, stop at break even. Stats in `~/.agent-hub/cache-engine.json`
+- `GET /api/cache-engine`: config, today's spend, per chat cost per ping, per hour, rest of window, break even hours, cold restore cost
