@@ -173,13 +173,18 @@ function fileMain(body) {
   return $('.pp-filemain', body)
 }
 
+function fullNav() {
+  const back = state.ui.fileOpen?.[current] ? `<button class="btn sm" data-act="ppBackToFile">${icon('left')}Back</button>` : ''
+  return `${back}${fullBtn()}`
+}
+
 function placeActs() {
   const panel = $('#ppanel')
   const slot = $('#ppheadacts', panel)
   const acts = $('.pp-fileacts', panel)
   const bar = $('.pp-filebar', panel)
   if (!slot) return
-  if (!acts || !bar) return (slot.innerHTML = '')
+  if (!acts || !bar) return (slot.innerHTML = isFull() && state.ui.panelTab !== 'files' ? fullNav() : '')
   const target = isFull() ? slot : bar
   if (acts.parentElement !== target) target.append(acts)
 }
@@ -482,6 +487,8 @@ function renderBody(p) {
   if (!body) return
   const slot = $('#ppheadacts')
   if (slot) slot.innerHTML = ''
+  placeActs()
+  syncFullBtns($('#ppanel'))
   const tab = state.ui.panelTab
   if (tab === 'run') {
     body.innerHTML = runTab(p)
@@ -1030,6 +1037,13 @@ on('ppFile', async el => {
   const p = project()
   if (!p || state.ui.fileOpen?.[p.path] === el.dataset.path || !await leaveFile()) return
   state.ui.fileOpen = { ...state.ui.fileOpen, [p.path]: el.dataset.path }
+  renderBody(p)
+})
+on('ppBackToFile', () => {
+  const p = project()
+  if (!p) return
+  state.ui.panelTab = 'files'
+  $$('.pp-tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === 'files'))
   renderBody(p)
 })
 on('ppFileClose', async () => {
