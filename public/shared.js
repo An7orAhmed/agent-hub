@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { nextTheme } from './appearance.js'
 import { createEditor } from './editor.js'
 import { $, $$, esc, api, bytes, ago, toast, run, drawer, loading, empty, debounce } from './core.js'
 export const PAGES = [
@@ -52,15 +53,19 @@ export function renderSide(page) {
     <div class="status"><span class="dot live"></span><span id="livetext">${document.documentElement.dataset.live === 'on' ? 'Live' : 'Offline'}</span></div>`
 }
 
+export const themeButton = () => {
+  const [, ic, label] = nextTheme()
+  return `<button class="btn icon" data-act="theme" title="${label}">${icon(ic)}</button>`
+}
+
 export function top(title, { search, actions = '' } = {}) {
-  const theme = document.documentElement.dataset.theme
   return `<div class="top">
     <h1>${esc(title)}</h1>
     <div class="sp"></div>
     ${search ? `<div class="search">${icon('search')}<input id="q" placeholder="${esc(search)}" value="${esc(state.ui.q || '')}"></div>` : ''}
     ${actions}
     <button class="btn icon" data-act="refresh" title="Refresh">${icon('refresh')}</button>
-    <button class="btn icon" data-act="theme" title="Theme">${icon(theme === 'dark' ? 'sun' : 'moon')}</button>
+    ${themeButton()}
   </div>`
 }
 

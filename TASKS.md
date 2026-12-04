@@ -129,3 +129,4 @@
 - [x] Canvas keeps its place when leaving home with the side dock open
 - [x] Chat panel opens when an AI chat starts from the project panel
 - [x] Think level picker for Claude and Codex runs
+- [x] Appearance settings: Dark, Light and JARVIS themes, JARVIS HUD color swatches plus custom, default cyan, top bar button cycles themes (public/appearance.js)

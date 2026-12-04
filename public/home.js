@@ -1,6 +1,6 @@
 import { icon } from './icons.js'
 import { $, $$, esc, api, ago, bytes, run, modal, drawer, closeLayer, empty, toast, confirmBox, loading } from './core.js'
-import { on, state, dot, pages } from './shared.js'
+import { on, state, dot, pages, themeButton } from './shared.js'
 import { typeBadge } from './types.js'
 import { createCanvas } from './canvas.js'
 import { subscribe, allRuns, allProcs, setProcs, getSystem, setSystem, allExternal, setExternal, ACTIVE, cleared } from './live.js'
@@ -490,7 +490,7 @@ pages.home = async main => {
         <button class="btn icon" data-act="homeLayouts" title="Saved layouts">${icon('layers')}</button>
         <button class="btn icon" data-act="homeLayout" title="Reset layout">${icon('grid')}</button>
       </div>
-      <button class="btn icon" data-act="theme" title="Theme">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
+      ${themeButton()}
     </div>
     <div class="canvas-loading" id="cload"><div class="loader-orbit"><span></span><span></span><span></span>${icon('laptop')}</div><div class="small muted">Loading projects</div></div>
     <aside class="ppanel" id="ppanel" hidden></aside>

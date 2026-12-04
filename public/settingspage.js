@@ -3,6 +3,7 @@ import { $, toast, api, esc, fmt, usd, run } from './core.js'
 import { pages, top, on } from './shared.js'
 import { prefs, setPref } from './prefs.js'
 import { tung, askPermission } from './notify.js'
+import { THEMES, HUD_COLORS, currentTheme, currentHud, setTheme, setHud } from './appearance.js'
 
 const sw = key => `<button type="button" class="switch ${prefs()[key] ? 'on' : ''}" data-act="prefToggle" data-key="${key}"></button>`
 const chip = (key, ic, label) => `<button type="button" class="chip ${prefs()[key] ? 'on' : ''}" data-act="prefToggle" data-key="${key}">${icon(ic)}${label}</button>`
@@ -17,12 +18,27 @@ function permissionChip() {
 }
 
 const SECTIONS = [
+  ['appearance', 'palette', 'Appearance'],
   ['notifications', 'bell', 'Notifications'],
   ['toasts', 'msg', 'Toasts'],
   ['runs', 'bot', 'Runs'],
   ['cache', 'zap', 'Cache engine']
 ]
 let section = SECTIONS[0][0]
+
+function appearanceHtml() {
+  const theme = currentTheme()
+  const hud = currentHud()
+  const known = HUD_COLORS.some(([c]) => c === hud)
+  return `<div class="card">
+    <h3>${icon('palette')}Appearance</h3>
+    <div class="theme-picks">${THEMES.map(([id, ic, label]) => `<button type="button" class="theme-pick ${id === theme ? 'on' : ''}" data-act="pickTheme" data-theme="${id}">
+      <span class="theme-prev tp-${id}"><i></i><i></i><i></i></span>
+      <span class="row">${icon(ic)}${label}</span>
+    </button>`).join('')}</div>
+    ${theme === 'jarvis' ? row('target', 'HUD color', `<div class="hud-swatches">${HUD_COLORS.map(([c, label]) => `<button type="button" class="hud-sw ${c === hud ? 'on' : ''}" style="--c:${c}" title="${label}" data-act="pickHud" data-color="${c}"></button>`).join('')}<label class="hud-sw custom ${known ? '' : 'on'}" title="Custom" style="--c:${hud}"><input type="color" id="hudcustom" value="${hud}"></label></div>`) : ''}
+  </div>`
+}
 
 function notificationsHtml(p) {
   return `<div class="card">
@@ -60,6 +76,10 @@ async function loadRuns() {
 }
 
 function bindSection(main) {
+  if (section === 'appearance') {
+    $('#hudcustom', main)?.addEventListener('input', e => setHud(e.target.value))
+    $('#hudcustom', main)?.addEventListener('change', rerender)
+  }
   if (section === 'notifications') {
     $('#prefvol', main).addEventListener('input', e => setPref('volume', Number(e.target.value)))
     $('#prefvol', main).addEventListener('change', () => tung(true))
@@ -74,7 +94,7 @@ function bindSection(main) {
 
 function render(main) {
   const p = prefs()
-  const body = { notifications: notificationsHtml, toasts: toastsHtml, runs: runsHtml, cache: () => `<div class="card" id="engine">${loadingEngine()}</div>` }[section](p)
+  const body = { appearance: appearanceHtml, notifications: notificationsHtml, toasts: toastsHtml, runs: runsHtml, cache: () => `<div class="card" id="engine">${loadingEngine()}</div>` }[section](p)
   main.innerHTML = top('Settings') + `
     <div class="set-layout">
       <nav class="set-nav">${SECTIONS.map(([id, ic, label]) => `<a class="set-link ${id === section ? 'on' : ''}" href="#/settings/${id}">${icon(ic)}<span>${label}</span></a>`).join('')}</nav>
@@ -170,6 +190,14 @@ const rerender = () => {
 
 on('prefToggle', el => {
   setPref(el.dataset.key, !prefs()[el.dataset.key])
+  rerender()
+})
+on('pickTheme', el => {
+  setTheme(el.dataset.theme)
+  rerender()
+})
+on('pickHud', el => {
+  setHud(el.dataset.color)
   rerender()
 })
 on('prefTest', () => tung(true))

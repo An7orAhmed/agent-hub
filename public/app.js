@@ -1,4 +1,5 @@
 import './drafts.js'
+import { setTheme, nextTheme } from './appearance.js'
 import { icon } from './icons.js'
 import { $, $$, esc, api, fmt, usd, bytes, ago, shortPath, toast, run, drawer, modal, closeLayer, confirmBox, loading, empty, debounce } from './core.js'
 import { stackedBars, hbars } from './charts.js'
@@ -626,9 +627,7 @@ on('agentTab', el => {
   route()
 })
 on('theme', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
-  document.documentElement.dataset.theme = next
-  localStorage.setItem('theme', next)
+  setTheme(nextTheme()[0])
   route()
 })
 on('refresh', async () => {

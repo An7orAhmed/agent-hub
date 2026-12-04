@@ -59,6 +59,86 @@
   --shadow: 0 10px 40px rgba(20, 20, 20, .12);
 }
 
+:root[data-theme="jarvis"] {
+  color-scheme: dark;
+  --bg: #02070b;
+  --panel: color-mix(in srgb, var(--hud) 5%, #050c12);
+  --panel-2: color-mix(in srgb, var(--hud) 8%, #07111a);
+  --hover: color-mix(in srgb, var(--hud) 14%, #07111a);
+  --line: color-mix(in srgb, var(--hud) 28%, #0a1620);
+  --text: color-mix(in srgb, var(--hud) 18%, #eefcff);
+  --text-2: color-mix(in srgb, var(--hud) 45%, #a9c4cc);
+  --muted: color-mix(in srgb, var(--hud) 35%, #5f7a84);
+  --accent: var(--hud);
+  --accent-soft: color-mix(in srgb, var(--hud) 16%, transparent);
+  --glow: 0 0 12px color-mix(in srgb, var(--hud) 45%, transparent);
+  --good: #2bf5a0;
+  --warn: #ffc23d;
+  --bad: #ff4d6a;
+  --series-1: var(--hud);
+  --series-2: #ff8a3d;
+  --series-3: color-mix(in srgb, var(--hud) 45%, #2bf5a0);
+  --series-4: #ffc23d;
+  --syn-kw: #c792ff;
+  --syn-str: #7dffb5;
+  --syn-num: #ffb86b;
+  --syn-fn: var(--hud);
+  --syn-type: #ffe07a;
+  --syn-key: #ff7d94;
+  --syn-com: #5f7a84;
+  --shadow: 0 0 0 1px color-mix(in srgb, var(--hud) 20%, transparent), 0 12px 40px rgba(0, 0, 0, .6), 0 0 30px color-mix(in srgb, var(--hud) 10%, transparent);
+  --radius: 4px;
+  --font: "Rajdhani", "Orbitron", ui-sans-serif, -apple-system, "SF Pro Text", system-ui, sans-serif;
+}
+
+[data-theme="jarvis"] body {
+  background:
+    radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--hud) 14%, transparent), transparent 60%),
+    linear-gradient(color-mix(in srgb, var(--hud) 5%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, color-mix(in srgb, var(--hud) 5%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--bg);
+  background-attachment: fixed;
+}
+[data-theme="jarvis"] body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .12) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+[data-theme="jarvis"] .side { background: color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter: blur(6px); box-shadow: inset -1px 0 0 color-mix(in srgb, var(--hud) 35%, transparent), 4px 0 24px color-mix(in srgb, var(--hud) 8%, transparent); }
+[data-theme="jarvis"] .brand .logo { background: transparent; color: var(--hud); border: 1px solid var(--hud); border-radius: 50%; box-shadow: var(--glow), inset 0 0 10px color-mix(in srgb, var(--hud) 40%, transparent); }
+[data-theme="jarvis"] .brand, [data-theme="jarvis"] .top h1, [data-theme="jarvis"] .card h3, [data-theme="jarvis"] .section-title { text-transform: uppercase; letter-spacing: .12em; }
+[data-theme="jarvis"] .top h1 { color: var(--hud); text-shadow: var(--glow); font-weight: 600; }
+[data-theme="jarvis"] .card h3 { color: var(--hud); font-size: 12.5px; }
+[data-theme="jarvis"] .nav.on { box-shadow: inset 2px 0 0 var(--hud); text-shadow: var(--glow); }
+[data-theme="jarvis"] .card {
+  position: relative;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hud) 7%, transparent), transparent 40%), color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--hud) 6%, transparent);
+}
+[data-theme="jarvis"] .card::before {
+  content: ""; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit;
+  background:
+    linear-gradient(var(--hud), var(--hud)) top left / 14px 2px,
+    linear-gradient(var(--hud), var(--hud)) top left / 2px 14px,
+    linear-gradient(var(--hud), var(--hud)) bottom right / 14px 2px,
+    linear-gradient(var(--hud), var(--hud)) bottom right / 2px 14px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 4px var(--hud));
+}
+[data-theme="jarvis"] .card.click:hover { box-shadow: var(--glow), inset 0 0 24px color-mix(in srgb, var(--hud) 10%, transparent); }
+[data-theme="jarvis"] .btn { background: color-mix(in srgb, var(--hud) 6%, transparent); border-color: color-mix(in srgb, var(--hud) 40%, transparent); color: var(--text); }
+[data-theme="jarvis"] .btn:hover { background: color-mix(in srgb, var(--hud) 16%, transparent); border-color: var(--hud); box-shadow: var(--glow); }
+[data-theme="jarvis"] .btn.primary { background: color-mix(in srgb, var(--hud) 22%, transparent); border-color: var(--hud); color: var(--hud); text-shadow: var(--glow); }
+[data-theme="jarvis"] .switch.on { background: var(--hud); box-shadow: var(--glow); }
+[data-theme="jarvis"] .switch::after { background: var(--bg); box-shadow: 0 0 0 1px var(--hud); }
+[data-theme="jarvis"] .chip.on { border-color: color-mix(in srgb, var(--hud) 50%, transparent); }
+[data-theme="jarvis"] .tile .v, [data-theme="jarvis"] .st-tile b { color: var(--hud); text-shadow: var(--glow); }
+[data-theme="jarvis"] .dot.ok { box-shadow: 0 0 8px var(--good); }
+[data-theme="jarvis"] ::selection { background: color-mix(in srgb, var(--hud) 35%, transparent); }
+[data-theme="jarvis"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+[data-theme="jarvis"] ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--hud) 30%, transparent); border-radius: 0; }
+[data-theme="jarvis"] ::-webkit-scrollbar-track { background: transparent; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
@@ -590,6 +670,29 @@ pre.diff .dh { color: #84837d; }
 .set-row .chips { justify-content: flex-end; }
 .set-row input[type="range"] { width: 140px; accent-color: var(--accent); }
 .set-row select { width: auto; height: 32px; }
+.theme-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
+.theme-pick { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; text-align: left; }
+.theme-pick:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.theme-pick.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.theme-pick .row { gap: 7px; font-size: 13px; }
+.theme-prev { height: 70px; border-radius: 8px; display: grid; grid-template-columns: 26% 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 8px; border: 1px solid rgba(128, 128, 128, .2); }
+.theme-prev i { border-radius: 4px; }
+.theme-prev i:first-child { grid-row: span 2; }
+.tp-dark { background: #0e0f11; }
+.tp-dark i { background: #1c1d21; }
+.tp-dark i:nth-child(2) { background: #3987e5; opacity: .7; }
+.tp-light { background: #f4f4f2; }
+.tp-light i { background: #fff; box-shadow: 0 0 0 1px #e2e1dc; }
+.tp-light i:nth-child(2) { background: #2a78d6; opacity: .6; }
+.tp-jarvis { background: radial-gradient(circle at 50% 0, color-mix(in srgb, var(--hud) 25%, transparent), transparent 70%), #02070b; }
+.tp-jarvis i { border: 1px solid var(--hud); border-radius: 2px; box-shadow: 0 0 6px color-mix(in srgb, var(--hud) 60%, transparent); }
+.tp-jarvis i:nth-child(2) { border-radius: 50%; width: 30px; justify-self: center; }
+.hud-swatches { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.hud-sw { position: relative; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--panel); background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 0 0 1px var(--line); }
+.hud-sw.on { box-shadow: 0 0 0 2px var(--c), 0 0 12px var(--c); }
+.hud-sw.custom { background: conic-gradient(#ff3b5c, #ffb000, #00ff9c, #00e5ff, #3d8bff, #b46bff, #ff3b5c); }
+.hud-sw.custom.on { background: var(--c); }
+.hud-sw input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
 
 .drawer.full, .ppanel.full { position: fixed; inset: 0; width: 100vw; height: auto; z-index: 40; border: 0; border-radius: 0; box-shadow: none; animation: none; }
 .drawer.full .ce, .ppanel.full .pp-editor .ce { max-height: none; font-size: 14px; }
