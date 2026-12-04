@@ -31,6 +31,9 @@ Runs at `http://localhost:9999` as a launchd user service.
 | `public/shared.js` | Shared UI state, helpers, page registry |
 | `public/insights.js` `tracker.js` `manage.js` | Insights page, Tracker page, agent Manage tab |
 | `service/` | launchd install and uninstall scripts |
+| `desktop/mac/` | Native macOS app (Swift, WKWebView, about 2 MB): runs `server.js` with the installed Node (or reuses a running hub). `build.sh` makes the .app, .zip and .dmg |
+| `desktop/main.js` | Electron shell for Windows and Linux: starts `server.js` with Electron's Node (or reuses a running hub) |
+| `build/icon.png` | Desktop app icon |
 
 ## Pages
 Home (canvas), Overview (with usage, token savers, agents), Agents (Manage tab), Extensions (MCP servers, Plugins, Browse MCP, Browse plugins), Skills, Context, History, Projects, Insights, Backups (with Trash). Runs open in a docked side panel, no Runs page
@@ -91,3 +94,8 @@ Home is a pan and zoom mindmap: the laptop in the center, projects around it, ru
 - Full screen file editor: project file tree on the left, Wrap, Ask AI, Save and Minimize sit in the panel header before Close, no Back button (crumbs navigate)
 - `lib/cacheengine.js`: local cache engine. Keeps idle Claude chats warm past the API's 1h TTL limit by sending a forked, non persisted `claude -p --resume` ping just before the cache expires (every 4 min on 5 min TTL, 55 min on 1h TTL). Settings: on/off, TTL, keep warm 1/4/12/24h, daily cap, stop at break even. Stats in `~/.agent-hub/cache-engine.json`
 - `GET /api/cache-engine`: config, today's spend, per chat cost per ping, per hour, rest of window, break even hours, cold restore cost
+
+## Phase 9: desktop apps
+- `desktop/mac/main.swift`: native macOS window (system WebKit) over the same server and UI. Finds node through the login shell, stops the server with SIGTERM on quit. Bridges what WKWebView lacks: file picker, confirm, downloads to ~/Downloads, Notification API to macOS notifications
+- `desktop/main.js`: Electron window for Windows and Linux over the same server and UI, the web version is unchanged. Reuses a hub already on the port, otherwise spawns `server.js` with `ELECTRON_RUN_AS_NODE` and the login shell PATH, stops it over IPC on quit
+- `npm run dist:mac` (swiftc, no npm) and `dist:win|linux` with electron-builder (nsis, AppImage/deb), `.github/workflows/desktop.yml` builds all three

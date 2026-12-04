@@ -155,7 +155,9 @@ function layout(projects) {
   }
   const keys = [...groups.map(g => g.id), ...projects.map(p => p.path)]
   for (const key of keys.filter(k => positions[k])) put(key, positions[key])
-  for (const key of keys.filter(k => !positions[k])) {
+  // A nested project is placed next to its parent project, so place parents first.
+  const depth = k => (parentOf[k]?.startsWith('p:') ? 1 + depth(keyOf(parentOf[k])) : 0)
+  for (const key of keys.filter(k => !positions[k]).sort((a, b) => depth(a) - depth(b))) {
     const parent = parentOf[key]
     if (parent?.startsWith('p:')) {
       const base = posOf(parent)
