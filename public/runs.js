@@ -5,6 +5,7 @@ import { subscribe, getRunMeta, ACTIVE, markRead } from './live.js'
 import { md } from './md.js'
 import { askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach, filesHtml } from './attach.js'
+import { agentPrefs, projectPrefs, saveAiPrefs } from './aiprefs.js'
 
 export const PERM_LABELS = {
   claude: { auto: 'Auto', acceptEdits: 'Edits', plan: 'Plan only', bypassPermissions: 'Full access' },
@@ -280,9 +281,11 @@ const rowValue = row => Object.fromEntries($$('[data-f]', row).map(f => [f.datas
 
 export async function openNewRun(prefill = {}) {
   const [o, projects, sessions] = await Promise.all([loadOptions(true), api('/api/projects/known'), api('/api/sessions')])
-  const rows = prefill.agents || [{ agent: prefill.agent || 'claude' }]
+  const startProject = prefill.project || state.ui.lastProject || ''
+  const savedRow = (project, agent) => agent ? agentPrefs(project, agent) : projectPrefs(project)
+  const rows = (prefill.agents || [{ agent: prefill.agent }]).map(r => ({ ...savedRow(startProject, r.agent), ...Object.fromEntries(Object.entries(r).filter(([, v]) => v)) }))
   const m = modal('New run', `
-    <div class="field"><label>${icon('folder')} Project</label><input class="input mono" id="rproject" list="rprojects" value="${esc(prefill.project || state.ui.lastProject || '')}" placeholder="~/MyWork/..."><datalist id="rprojects">${projects.filter(p => p.exists !== false).map(p => `<option value="${esc(p.path)}">${esc(p.name)}</option>`).join('')}</datalist></div>
+    <div class="field"><label>${icon('folder')} Project</label><input class="input mono" id="rproject" list="rprojects" value="${esc(startProject)}" placeholder="~/MyWork/..."><datalist id="rprojects">${projects.filter(p => p.exists !== false).map(p => `<option value="${esc(p.path)}">${esc(p.name)}</option>`).join('')}</datalist></div>
     <div class="field"><label class="row" style="gap:6px">${icon('msg')} Prompt<span class="sp" style="flex:1"></span>${attachButton()}</label><textarea id="rprompt" rows="6">${esc(prefill.prompt || '')}</textarea>${attachList()}</div>
     <div class="field"><label>${icon('bot')} Agents</label><div id="rrows">${rows.map(r => agentRow(o, r)).join('')}</div>
       <button type="button" class="btn sm" id="radd" style="width:fit-content;margin-top:6px">${icon('plus')}Add agent</button></div>
@@ -325,7 +328,7 @@ export async function openNewRun(prefill = {}) {
     const row = e.target.closest('[data-row]')
     if (e.target.dataset.f === 'agent' || e.target.dataset.f === 'providerId') {
       const v = rowValue(row)
-      row.outerHTML = agentRow(o, e.target.dataset.f === 'agent' ? { agent: v.agent } : { ...v, model: '' })
+      row.outerHTML = agentRow(o, e.target.dataset.f === 'agent' ? savedRow($('#rproject', m).value, v.agent) : { ...v, model: '' })
     }
     sync()
   })
@@ -346,6 +349,8 @@ export async function openNewRun(prefill = {}) {
   }
   if (prefill.worktree) wt.classList.add('on')
   $('#rproject', m).addEventListener('change', () => {
+    const all = $$('[data-row]', m)
+    if (all.length === 1) all[0].outerHTML = agentRow(o, savedRow($('#rproject', m).value))
     sync()
     resumeInfo()
   })
@@ -361,6 +366,7 @@ export async function openNewRun(prefill = {}) {
     const out = await run(api('/api/runs', { method: 'POST', body })).catch(() => null)
     if (!out) return
     state.ui.lastProject = project
+    saveAiPrefs(project, agents)
     toast(`Started ${out.length} run${out.length > 1 ? 's' : ''}`)
     files.clear()
     closeLayer()

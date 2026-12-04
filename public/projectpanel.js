@@ -3,6 +3,7 @@ import { $, $$, esc, api, debounce, bytes, ago, usd, run, toast, confirmBox, mod
 import { on, state, dot, agentName, fullBtn, wrapBtn, bindWrap, syncFullBtns } from './shared.js'
 import { subscribe, allProcs, allRuns, getSystem, allExternal, ACTIVE, markRead } from './live.js'
 import { openNewRun, openRunDrawer, PERM_LABELS, effortSelect } from './runs.js'
+import { projectAgent, agentPrefs, projectPrefs, saveAiPrefs } from './aiprefs.js'
 import { typeBadge } from './types.js'
 import { createEditor, askPrompt } from './editor.js'
 import { attachButton, attachList, bindAttach } from './attach.js'
@@ -355,16 +356,21 @@ async function aiTab(p, body) {
   const opts = await api('/api/runs/options').catch(() => null)
   const sessions = (await api('/api/sessions').catch(() => [])).filter(s => s.project && s.project.replace(/^\/Users\/[^/]+/, '~') === p.path).slice(0, 8)
   if (current !== p.path || state.ui.panelTab !== 'ai') return
-  const agent = state.ui.ppAgent || 'claude'
-  const models = opts?.providers.filter(x => x.agent === agent && !x.local).flatMap(x => x.models) || []
+  const agent = projectAgent(p.path)
+  const saved = agentPrefs(p.path, agent)
+  const providers = opts?.providers.filter(x => x.agent === agent) || []
+  const provider = providers.find(x => x.id === saved.providerId) || providers.find(x => !x.local) || providers[0]
+  const models = provider?.models || []
+  const permission = opts?.permissions[agent]?.includes(saved.permission) ? saved.permission : 'auto'
   body.innerHTML = `<form id="ppai" class="col" style="gap:8px">
       <textarea class="pp-prompt" rows="5" placeholder="What should the agent do in ${esc(p.name)}?">${esc(state.ui.ppDraft?.[p.path] || '')}</textarea>
       ${attachList()}
       <div class="pp-aiopts">
         <select name="agent">${['claude', 'codex'].map(a => `<option value="${a}" ${a === agent ? 'selected' : ''}>${esc(agentName(a))}</option>`).join('')}</select>
-        <input class="input mono" name="model" list="ppmodels" placeholder="${esc(opts?.defaults[agent] || 'Model')}"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
-        <select name="permission" title="Permission">${(opts?.permissions[agent] || ['auto']).map(x => `<option value="${x}">${esc(PERM_LABELS[agent][x])}</option>`).join('')}</select>
-        <label class="pp-think" title="Think level">${icon('sparkles')}${effortSelect(opts, agent, state.ui.ppEffort?.[agent] || '', 'name="effort"')}</label>
+        ${providers.length > 1 ? `<select name="providerId" title="Provider">${providers.map(x => `<option value="${esc(x.id)}" ${x.id === provider?.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+        <input class="input mono" name="model" list="ppmodels" value="${esc(saved.model || '')}" placeholder="${esc(opts?.defaults[agent] || 'Model')}"><datalist id="ppmodels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+        <select name="permission" title="Permission">${(opts?.permissions[agent] || ['auto']).map(x => `<option value="${x}" ${x === permission ? 'selected' : ''}>${esc(PERM_LABELS[agent][x])}</option>`).join('')}</select>
+        <label class="pp-think" title="Think level">${icon('sparkles')}${effortSelect(opts, agent, saved.effort || '', 'name="effort"')}</label>
       </div>
       <div class="row" style="gap:8px">
         <label class="small row" style="gap:6px"><input type="checkbox" name="worktree">${icon('branch')}Worktree</label>
@@ -387,17 +393,21 @@ async function aiTab(p, body) {
   ta.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') form.requestSubmit()
   })
-  form.effort.addEventListener('change', () => {
-    state.ui.ppEffort = { ...state.ui.ppEffort, [form.agent.value]: form.effort.value }
-  })
-  form.agent.addEventListener('change', () => {
-    state.ui.ppAgent = form.agent.value
-    aiTab(p, body)
+  const choice = () => ({ agent: form.agent.value, providerId: form.providerId?.value || provider?.id || '', model: form.model.value.trim(), permission: form.permission.value, effort: form.effort.value })
+  form.addEventListener('change', e => {
+    if (e.target.name === 'agent') {
+      saveAiPrefs(p.path, [agentPrefs(p.path, form.agent.value)])
+      return aiTab(p, body)
+    }
+    if (!['providerId', 'model', 'permission', 'effort'].includes(e.target.name)) return
+    if (e.target.name === 'providerId') form.model.value = ''
+    saveAiPrefs(p.path, [choice()])
+    if (e.target.name === 'providerId') aiTab(p, body)
   })
   form.addEventListener('submit', async e => {
     e.preventDefault()
     if (files.busy()) return toast('Still uploading', 'bad')
-    const body = { project: p.path, prompt: ta.value, attachments: files.paths(), worktree: form.worktree.checked, agents: [{ agent: form.agent.value, model: form.model.value.trim(), permission: form.permission.value, effort: form.effort.value }] }
+    const body = { project: p.path, prompt: ta.value, attachments: files.paths(), worktree: form.worktree.checked, agents: [choice()] }
     const out = await run(api('/api/runs', { method: 'POST', body }), 'Agent started').catch(() => null)
     if (!out) return
     state.ui.ppDraft = { ...state.ui.ppDraft, [p.path]: '' }
@@ -471,7 +481,7 @@ async function readerView(p, rel, body) {
 }
 
 async function startStudyRun(p, prompt) {
-  const out = await run(api('/api/runs', { method: 'POST', body: { project: p.path, prompt, agents: [{ agent: state.ui.ppAgent || 'claude' }] } }), 'Agent started').catch(() => null)
+  const out = await run(api('/api/runs', { method: 'POST', body: { project: p.path, prompt, agents: [projectPrefs(p.path)] } }), 'Agent started').catch(() => null)
   if (!out) return
   renderBody(p)
   openRunDrawer(out[0].id)

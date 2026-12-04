@@ -132,3 +132,4 @@
 - [x] Appearance settings: Dark, Light and JARVIS themes, JARVIS HUD color swatches plus custom, default cyan, top bar button cycles themes (public/appearance.js)
 - [x] Token burn fixes: run cost uses the change in Claude's running total (logs as fallback), old run costs repaired from session logs, cache engine prices pings from usage and follows each chat's real cache TTL (1h), Compact button for chats over 200K, compact shown in chat
 - [x] Overview and Insights price 1 hour cache writes at 2x input (cacheWrite1h token field, sessions cache v6)
+- [x] AI options remembered per project: agent, provider, model, permission and think level, saved on change in the project AI tab and on Start in New run, used by study actions too (public/aiprefs.js, localStorage `hub.aiprefs`)
